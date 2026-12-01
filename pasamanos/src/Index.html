@@ -81,6 +81,8 @@ buzo talle 4 sin frisa, tiene una manchita"></textarea>
         <button class="btn primary" data-action="interpretar">Revisar</button>
         <button class="btn" data-action="manual">Cargar con formulario</button>
       </div>
+      <button class="btn big scanbig" data-action="escanear">📷 Escanear código de barras de un libro</button>
+      <input type="file" id="scan-file" accept="image/*" capture="environment" hidden>
     </div>
     <div id="pub-items"></div>
     <div id="pub-bar" class="sticky hidden">
@@ -106,6 +108,7 @@ buzo talle 4 sin frisa, tiene una manchita"></textarea>
 <div id="busy" class="busy hidden"><div class="spinner"></div></div>
 
 <script><?!= sharedSource() ?></script>
+<?!= include('Scanner') ?>
 <?!= include('App') ?>
 </body>
 </html>

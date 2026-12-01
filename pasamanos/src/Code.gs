@@ -9,8 +9,10 @@ var COLS = {
   Config: ['clave', 'valor', 'nota'],
   Usuarios: ['id', 'token', 'nombre', 'telefono', 'aprobado', 'creado', 'ultimoAcceso'],
   Publicaciones: ['id', 'usuarioId', 'intent', 'tipo', 'grado', 'materia', 'titulo', 'prenda', 'talle', 'frisa',
-    'detalle', 'texto', 'estado', 'creado', 'actualizado'],
-  Contactos: ['fecha', 'usuarioId', 'publicacionId', 'duenoId']
+    'detalle', 'texto', 'estado', 'creado', 'actualizado', 'isbn'],
+  Contactos: ['fecha', 'usuarioId', 'publicacionId', 'duenoId'],
+  // Catálogo que arma la comunidad: el primero que publica un ISBN lo "enseña". Editable a mano.
+  Libros: ['isbn', 'titulo', 'materia', 'grado', 'fuente', 'creado', 'actualizado']
 };
 
 var DEFAULTS = [
@@ -49,12 +51,9 @@ function setup() {
   var ss = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.create('Pasamanos - datos');
   props.setProperty('SPREADSHEET_ID', ss.getId());
 
-  Object.keys(COLS).forEach(function (name) {
-    var sh = ss.getSheetByName(name) || ss.insertSheet(name);
-    sh.getRange(1, 1, 1, COLS[name].length).setValues([COLS[name]]).setFontWeight('bold');
-    sh.setFrozenRows(1);
-    if (name !== 'Contactos') sh.getRange('A:Z').setNumberFormat('@'); // todo texto: "2" no es 2, "4º" no es fecha
-  });
+  // Todo texto ('@'): "2" no es 2, "4º" no es fecha, el ISBN no se vuelve 9,78E+12.
+  CacheService.getScriptCache().remove('schema');
+  ensureSchema_();
   var hoja1 = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
   if (hoja1 && ss.getSheets().length > 1) ss.deleteSheet(hoja1);
 
@@ -85,7 +84,31 @@ function ss_() {
   return SpreadsheetApp.openById(id);
 }
 
-function sheet_(name) { return ss_().getSheetByName(name); }
+var SCHEMA = 'v2'; // subirlo cuando cambian COLS: la planilla se migra sola
+var schemaOk_ = false;
+
+function sheet_(name) {
+  if (!schemaOk_) ensureSchema_();
+  return ss_().getSheetByName(name);
+}
+
+/** Crea pestañas que falten y agrega columnas nuevas al final. Idempotente. */
+function ensureSchema_() {
+  schemaOk_ = true;
+  var cache = CacheService.getScriptCache();
+  if (cache.get('schema') === SCHEMA) return;
+  var ss = ss_();
+  Object.keys(COLS).forEach(function (name) {
+    var sh = ss.getSheetByName(name);
+    if (!sh) {
+      sh = ss.insertSheet(name);
+      sh.setFrozenRows(1);
+      if (name !== 'Contactos') sh.getRange('A:Z').setNumberFormat('@');
+    }
+    sh.getRange(1, 1, 1, COLS[name].length).setValues([COLS[name]]).setFontWeight('bold');
+  });
+  cache.put('schema', SCHEMA, 21600);
+}
 
 function rows_(name) {
   var values = sheet_(name).getDataRange().getValues();
@@ -190,7 +213,7 @@ function apiDatos(token) {
   var out = {
     nombre: cfg.NOMBRE || 'Pasamanos',
     me: { nombre: me.nombre, aprobado: me.aprobado === 'si' },
-    posts: [], materias: [], prendas: []
+    posts: [], materias: [], prendas: [], catalogo: {}
   };
   if (!out.me.aprobado) return out;
 
@@ -209,13 +232,14 @@ function apiDatos(token) {
     if (p.materia) mats[p.materia] = 1;
     if (p.prenda) prs[p.prenda] = 1;
     out.posts.push({
-      id: p.id, mine: p.usuarioId === me.id, autor: displayName_(owner.nombre),
+      id: p.id, mine: p.usuarioId === me.id, autor: displayName_(owner.nombre), isbn: String(p.isbn || ''),
       intent: p.intent, tipo: p.tipo, grado: String(p.grado), materia: String(p.materia), titulo: String(p.titulo),
       prenda: String(p.prenda), talle: String(p.talle), frisa: String(p.frisa), detalle: String(p.detalle),
       creado: creado.toISOString()
     });
   });
   out.materias = Object.keys(mats).sort();
+  out.catalogo = catalogo_();
   out.prendas = Object.keys(prs).sort();
   return out;
 }
@@ -233,7 +257,10 @@ function apiPublicar(token, items) {
     c.estado = 'activa'; c.creado = now; c.actualizado = now;
     return c;
   });
-  withLock_(function () { append_('Publicaciones', nuevos); });
+  withLock_(function () {
+    append_('Publicaciones', nuevos);
+    aprenderLibros_(nuevos, now);
+  });
   return apiDatos(token);
 }
 
@@ -246,6 +273,60 @@ function apiCerrar(token, postId) {
     update_('Publicaciones', p);
   });
   return apiDatos(token);
+}
+
+function catalogo_() {
+  var out = {};
+  rows_('Libros').forEach(function (l) {
+    var k = PM.normIsbn(l.isbn);
+    if (k) out[k] = { titulo: String(l.titulo || ''), materia: String(l.materia || ''), grado: String(l.grado || '') };
+  });
+  return out;
+}
+
+function aprenderLibros_(items, now) {
+  var libros = rows_('Libros'), byIsbn = {}, nuevos = [];
+  libros.forEach(function (l) { byIsbn[PM.normIsbn(l.isbn)] = l; });
+  items.forEach(function (it) {
+    if (it.tipo !== 'libro' || !it.isbn) return;
+    var l = byIsbn[it.isbn];
+    if (!l) {
+      l = { isbn: it.isbn, titulo: it.titulo, materia: it.materia, grado: it.grado, fuente: 'comunidad', creado: now, actualizado: now };
+      byIsbn[it.isbn] = l; nuevos.push(l);
+      return;
+    }
+    var cambio = false;
+    ['titulo', 'materia', 'grado'].forEach(function (k) { if (!l[k] && it[k]) { l[k] = it[k]; cambio = true; } });
+    if (cambio && l._row) { l.actualizado = now; update_('Libros', l); }
+  });
+  append_('Libros', nuevos);
+}
+
+/** Datos de un ISBN: primero lo que sabe la comunidad, si no Google Books (gratis, sin clave). */
+function apiIsbn(token, isbn) {
+  auth_(token);
+  var n = PM.normIsbn(isbn);
+  if (!n) throw new Error('Ese número no es un ISBN válido.');
+  var c = catalogo_()[n];
+  if (c) return { isbn: n, titulo: c.titulo, materia: c.materia, grado: c.grado, fuente: 'comunidad' };
+
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('gb:' + n);
+  if (hit) return JSON.parse(hit);
+  var out = { isbn: n, titulo: '', materia: '', grado: '', fuente: '' };
+  try {
+    var r = UrlFetchApp.fetch('https://www.googleapis.com/books/v1/volumes?q=isbn:' + n, { muteHttpExceptions: true });
+    if (r.getResponseCode() === 200) {
+      var it = (JSON.parse(r.getContentText()).items || [])[0];
+      var v = it && it.volumeInfo;
+      if (v && v.title) {
+        out.titulo = (v.title + (v.subtitle ? ': ' + v.subtitle : '') + (v.publisher ? ' (' + v.publisher + ')' : '')).slice(0, 80);
+        out.fuente = 'google';
+      }
+    }
+  } catch (e) { /* sin red o cuota: seguimos sin título */ }
+  cache.put('gb:' + n, JSON.stringify(out), 6 * 3600);
+  return out;
 }
 
 /** Único lugar donde sale un teléfono. Queda registrado y con tope diario. */

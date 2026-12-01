@@ -108,3 +108,38 @@ test('detalle = solo lo que sobra', () => {
   assert.equal(PM.parse('busco "Biciencias 5" de 5to grado')[0].materia, 'Biciencias');
   assert.equal(d('regalo flauta dulce yamaha'), 'Flauta dulce yamaha');
 });
+
+test('ISBN: validación y normalización', () => {
+  assert.equal(PM.normIsbn('978-950-07-3542-8'), '');            // dígito verificador mal
+  assert.equal(PM.normIsbn('978-84-376-0494-7'), '9788437604947'); // Cien años de soledad
+  assert.equal(PM.normIsbn('84-376-0494-X'), '9788437604947');     // ISBN-10 -> 13
+  assert.equal(PM.normIsbn('0-306-40615-2'), '9780306406157');
+  assert.equal(PM.normIsbn('1123456789'), '');
+  assert.equal(PM.fmtIsbn('9788437604947'), '978-8437604947');
+});
+
+test('ISBN en texto libre', () => {
+  const [a] = PM.parse('tengo 978-84-376-0494-7 de 4to, mate');
+  assert.equal(a.tipo, 'libro'); assert.equal(a.isbn, '9788437604947');
+  assert.equal(a.grado, '4º grado'); assert.equal(a.materia, 'Matemática');
+  const [b] = PM.parse('busco libro ISBN 84-376-0494-X');
+  assert.equal(b.isbn, '9788437604947');
+  // un teléfono de 10 dígitos sin "ISBN" no es ISBN
+  assert.equal(PM.parse('tengo libro de mate 4to grado, llamame 0306406152')[0].isbn, '');
+});
+
+test('ISBN completa desde el catálogo de la comunidad', () => {
+  const catalogo = { '9788437604947': { titulo: 'Biciencias 4', materia: 'Ciencias Naturales', grado: '4º grado' } };
+  const [i] = PM.parse('tengo 9788437604947 muy bien cuidado', { catalogo });
+  assert.equal(i.titulo, 'Biciencias 4'); assert.equal(i.materia, 'Ciencias Naturales');
+  assert.ok(PM.validate(i).ok);
+  assert.equal(i.detalle, 'Muy bien cuidado');
+});
+
+test('matching por ISBN', () => {
+  const base = { tipo: 'libro', grado: '4º grado', materia: 'Matemática' };
+  const o = { ...base, intent: 'ofrezco', isbn: '9788437604947' };
+  assert.ok(PM.compatibles(o, { ...base, intent: 'busco', isbn: '9788437604947' }));
+  assert.ok(!PM.compatibles(o, { ...base, intent: 'busco', isbn: '9780306406157' }), 'otra editorial');
+  assert.ok(PM.compatibles(o, { ...base, intent: 'busco', isbn: '' }), 'sin ISBN cae a grado+materia');
+});

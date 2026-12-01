@@ -1,0 +1,99 @@
+<script>
+/**
+ * Lee un código de barras (EAN-13 / ISBN) desde una FOTO.
+ * No usamos video en vivo: el iframe de Apps Script no tiene permiso de cámara,
+ * pero <input type=file capture> abre la cámara nativa sin pedir nada.
+ *  1) BarcodeDetector nativo (Chrome Android) si existe.
+ *  2) ZXing (se carga solo la primera vez que alguien escanea, ~100 KB gzip).
+ */
+var Scanner = (function () {
+  'use strict';
+  var ZXING_URL = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+  var loading = null;
+
+  function loadZXing() {
+    if (window.ZXing) return Promise.resolve(window.ZXing);
+    if (loading) return loading;
+    loading = new Promise(function (ok, ko) {
+      var s = document.createElement('script');
+      s.src = ZXING_URL; s.async = true;
+      s.onload = function () { ok(window.ZXing); };
+      s.onerror = function () { loading = null; ko(new Error('No pude cargar el lector de códigos. ¿Tenés conexión?')); };
+      document.head.appendChild(s);
+    });
+    return loading;
+  }
+
+  function loadImage(file) {
+    return new Promise(function (ok, ko) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () { ok(img); setTimeout(function () { URL.revokeObjectURL(url); }, 0); };
+      img.onerror = function () { URL.revokeObjectURL(url); ko(new Error('No pude abrir la foto.')); };
+      img.src = url;
+    });
+  }
+
+  // Recorte (fracción centrada `frac` de la foto) escalado a `max` px y opcionalmente girado 90°.
+  function canvas(img, frac, max, rot) {
+    var w = img.naturalWidth, h = img.naturalHeight;
+    var sw = Math.round(w * frac), sh = Math.round(h * frac), sx = Math.round((w - sw) / 2), sy = Math.round((h - sh) / 2);
+    var k = Math.min(2, max / Math.max(sw, sh)); // recortes chicos se amplían (hasta 2x)
+    var cw = Math.round(sw * k), ch = Math.round(sh * k);
+    var c = document.createElement('canvas');
+    c.width = rot ? ch : cw; c.height = rot ? cw : ch;
+    var x = c.getContext('2d', { willReadFrequently: true });
+    if (rot) { x.translate(ch, 0); x.rotate(Math.PI / 2); }
+    x.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+    return c;
+  }
+
+  // Variantes de la foto, de la más barata a la más cara. La gente apunta al medio:
+  // los recortes centrales salvan las fotos sacadas de lejos.
+  var PLAN = [[1, 1400, 0], [1, 1400, 90], [0.5, 1400, 0], [0.5, 1400, 90], [0.3, 1400, 0],
+    [1, 900, 0], [0.2, 1400, 0], [0.7, 1800, 0], [0.3, 1400, 90]];
+  function variantes(img) {
+    return PLAN.map(function (v) { return function () { return canvas(img, v[0], v[1], v[2]); }; });
+  }
+
+  function conNativo(canvases) {
+    if (!('BarcodeDetector' in window)) return Promise.resolve('');
+    var det;
+    try { det = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] }); } catch (e) { return Promise.resolve(''); }
+    var i = 0;
+    function next() {
+      if (i >= canvases.length) return '';
+      return det.detect(canvases[i++]()).then(function (r) { return r.length ? r[0].rawValue : next(); }, next);
+    }
+    return next();
+  }
+
+  function conZXing(canvases) {
+    return loadZXing().then(function (ZX) {
+      var hints = new Map();
+      hints.set(ZX.DecodeHintType.POSSIBLE_FORMATS, [ZX.BarcodeFormat.EAN_13, ZX.BarcodeFormat.EAN_8, ZX.BarcodeFormat.UPC_A]);
+      hints.set(ZX.DecodeHintType.TRY_HARDER, true);
+      var reader = new ZX.MultiFormatReader();
+      reader.setHints(hints);
+      for (var i = 0; i < canvases.length; i++) {
+        try {
+          var bmp = new ZX.BinaryBitmap(new ZX.HybridBinarizer(new ZX.HTMLCanvasElementLuminanceSource(canvases[i]())));
+          return reader.decodeWithState(bmp).getText();
+        } catch (e) { /* NotFound: probamos la siguiente variante */ }
+      }
+      return '';
+    });
+  }
+
+  function leer(file) {
+    return loadImage(file).then(function (img) {
+      var canvases = variantes(img);
+      return conNativo(canvases).then(function (code) { return code || conZXing(canvases); });
+    }).then(function (code) {
+      if (!code) throw new Error('No encontré el código de barras. Probá con más luz, de cerca y derecho, o escribí el ISBN.');
+      return code;
+    });
+  }
+
+  return { leer: leer };
+})();
+</script>

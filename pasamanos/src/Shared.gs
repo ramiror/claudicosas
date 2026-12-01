@@ -195,24 +195,64 @@ function PM_factory() {
     return out.charAt(0).toUpperCase() + out.slice(1);
   }
 
+  // ---------- ISBN ----------
+  // Devuelve el ISBN-13 canónico (solo dígitos) o '' si no es válido. Acepta ISBN-10.
+  function normIsbn(s) {
+    var d = String(s == null ? '' : s).replace(/[^0-9Xx]/g, '').toUpperCase();
+    var i, sum = 0;
+    if (d.length === 10) {
+      if (!/^\d{9}[\dX]$/.test(d)) return '';
+      for (i = 0; i < 10; i++) sum += (d.charAt(i) === 'X' ? 10 : +d.charAt(i)) * (10 - i);
+      if (sum % 11) return '';
+      d = '978' + d.slice(0, 9);
+      for (sum = 0, i = 0; i < 12; i++) sum += +d.charAt(i) * (i % 2 ? 3 : 1);
+      return d + ((10 - sum % 10) % 10);
+    }
+    if (d.length !== 13 || !/^97[89]\d{10}$/.test(d)) return '';
+    for (i = 0; i < 13; i++) sum += +d.charAt(i) * (i % 2 ? 3 : 1);
+    return sum % 10 ? '' : d;
+  }
+
+  function fmtIsbn(s) {
+    var d = normIsbn(s);
+    return d ? d.slice(0, 3) + '-' + d.slice(3) : '';
+  }
+
+  // 13 dígitos (978/979) sueltos, o 10 dígitos solo si dice "ISBN" adelante (si no, un teléfono podría pasar).
+  var RE_ISBN = /(\bisbn(?:[\s-]*1[03])?[\s:#-]*)?((?:\d[\s-]?){9,12}[\dXx])(?![\dXx-])/gi;
+  function extractIsbn(raw) {
+    var found = '';
+    var rest = String(raw).replace(RE_ISBN, function (m, kw, num) {
+      if (found) return m;
+      var len = num.replace(/[^0-9Xx]/g, '').length;
+      var n = normIsbn(num);
+      if (!n || (len === 10 && !kw)) return m;
+      found = n;
+      return ' ';
+    });
+    return { isbn: found, rest: rest };
+  }
+
   function parseOne(raw, opts) {
     opts = opts || {};
     raw = String(raw);
     var texto = raw.trim();
+    var ex = extractIsbn(raw);
+    raw = ex.rest;
     // Lo que va entre comillas es el título: no lo usamos para adivinar materia/prenda.
     var q = raw.match(/["“«']([^"”»']{2,60})["”»']/);
     if (q) raw = raw.replace(q[0], ' ');
     var t = normalize(raw);
     var item = {
       intent: parseIntent(t) || opts.intent || '',
-      tipo: '', grado: '', materia: '', titulo: '',
+      tipo: '', isbn: ex.isbn, grado: '', materia: '', titulo: '',
       prenda: '', talle: '', frisa: '', detalle: '', texto: texto
     };
     var pr = findIn(buildIndex(PRENDAS, opts.prendas), t);
     var idxM = buildIndex(MATERIAS, opts.materias);
     var ma = findIn(idxM, t);
     var maEnTitulo = !ma && q ? findIn(idxM, normalize(q[1])) : null;
-    var dijoLibro = RE_LIBRO.test(t);
+    var dijoLibro = RE_LIBRO.test(t) || !!ex.isbn;
     var strip = [RE_OFREZCO, RE_BUSCO, /\b(?:hola|yo)\b/];
 
     if (dijoLibro || ((ma || maEnTitulo) && !pr)) item.tipo = 'libro';
@@ -228,14 +268,23 @@ function PM_factory() {
       strip.push(RE_LIBRO);
       if (ma) strip.push(synRe(ma[0]));
       if (item.grado) strip = strip.concat(STRIP_GRADO);
+      fillFromCatalog(item, opts.catalogo);
     } else if (item.tipo === 'uniforme') {
       item.prenda = pr[1];
       item.talle = parseTalle(t);
       item.frisa = parseFrisa(t);
       strip = strip.concat([synRe(pr[0])], STRIP_TALLE, STRIP_FRISA);
     }
-    if (q && item.tipo !== 'libro') raw = texto; // en uniformes/otros las comillas son parte del detalle
+    if (q && item.tipo !== 'libro') raw = ex.rest; // en uniformes/otros las comillas son parte del detalle
     item.detalle = leftover(raw, strip);
+    return item;
+  }
+
+  // Lo que la comunidad ya sabe de ese ISBN completa lo que falte (no pisa lo escrito).
+  function fillFromCatalog(item, catalogo) {
+    var c = item.isbn && catalogo && catalogo[item.isbn];
+    if (!c) return item;
+    ['titulo', 'materia', 'grado'].forEach(function (k) { if (!item[k] && c[k]) item[k] = c[k]; });
     return item;
   }
 
@@ -261,7 +310,7 @@ function PM_factory() {
       var intentHere = parseIntent(normalize(p));
       if (intentHere) lastIntent = intentHere;
       if (n.length < 3) return; // "Hola, tengo:" no es un ítem
-      out.push(parseOne(p, { intent: lastIntent, materias: opts.materias, prendas: opts.prendas }));
+      out.push(parseOne(p, { intent: lastIntent, materias: opts.materias, prendas: opts.prendas, catalogo: opts.catalogo }));
     });
     return out;
   }
@@ -272,6 +321,7 @@ function PM_factory() {
     var errors = [], warnings = [];
     if (item.intent !== 'ofrezco' && item.intent !== 'busco') errors.push('Elegí si lo ofrecés o lo buscás');
     if (item.tipo === 'libro') {
+      if (item.isbn && !normIsbn(item.isbn)) errors.push('El ISBN no es válido: revisá los números');
       if (!item.grado) errors.push('Falta el grado');
       if (!item.materia) errors.push('Falta la materia');
     } else if (item.tipo === 'uniforme') {
@@ -291,11 +341,12 @@ function PM_factory() {
 
   function clean(item) {
     var c = {
-      intent: item.intent, tipo: item.tipo,
+      intent: item.intent, tipo: item.tipo, isbn: '',
       grado: '', materia: '', titulo: '', prenda: '', talle: '', frisa: '',
       detalle: String(item.detalle || '').trim().slice(0, 300)
     };
     if (item.tipo === 'libro') {
+      c.isbn = normIsbn(item.isbn);
       c.grado = String(item.grado || '').trim().slice(0, 30);
       c.materia = canonical(MATERIAS, item.materia).slice(0, 60);
       c.titulo = String(item.titulo || '').trim().slice(0, 80);
@@ -314,6 +365,9 @@ function PM_factory() {
     if (!a || !b || a.intent === b.intent || a.tipo !== b.tipo) return false;
     var n = normalize;
     if (a.tipo === 'libro') {
+      // Con ISBN de los dos lados manda el ISBN (misma materia y grado puede ser otra editorial).
+      var ia = normIsbn(a.isbn), ib = normIsbn(b.isbn);
+      if (ia && ib) return ia === ib;
       return n(a.grado) === n(b.grado) && n(canonical(MATERIAS, a.materia)) === n(canonical(MATERIAS, b.materia));
     }
     if (a.tipo === 'uniforme') {
@@ -357,6 +411,7 @@ function PM_factory() {
   return {
     normalize: normalize, parse: parse, validate: validate, clean: clean,
     compatibles: compatibles, resumen: resumen, toWa: toWa, needsFrisa: needsFrisa,
+    normIsbn: normIsbn, fmtIsbn: fmtIsbn, fillFromCatalog: fillFromCatalog,
     MATERIAS: MATERIAS, PRENDAS: PRENDAS, GRADOS: GRADOS, TALLES: TALLES
   };
 }

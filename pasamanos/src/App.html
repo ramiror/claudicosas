@@ -107,6 +107,7 @@
   function postRow(p, opts) {
     opts = opts || {};
     var det = p.detalle && PM.normalize(p.detalle) !== PM.normalize(PM.resumen(p)) ? '<div class="det">' + esc(p.detalle) + '</div>' : '';
+    if (p.isbn) det += '<div class="det small">ISBN ' + esc(PM.fmtIsbn(p.isbn)) + '</div>';
     var right = opts.contact ? '<button class="btn sm primary" data-action="contactar" data-id="' + esc(p.id) + '">Contactar</button>'
       : opts.cerrar ? '<button class="btn sm" data-action="cerrar" data-id="' + esc(p.id) + '">Ya está ✔</button>' : '';
     return '<div class="post"><div class="body">' +
@@ -146,7 +147,7 @@
       if (S.exIntent && p.intent !== S.exIntent) return false;
       if (S.exTipo && p.tipo !== S.exTipo) return false;
       if (!q.length) return true;
-      var hay = PM.normalize([PM.resumen(p), p.detalle, p.autor].join(' '));
+      var hay = PM.normalize([PM.resumen(p), p.detalle, p.autor, p.isbn].join(' '));
       return q.every(function (w) { return hay.indexOf(w) >= 0; });
     }).sort(function (a, b) { return a.creado < b.creado ? 1 : -1; });
     $('#ex-list').innerHTML = list.length
@@ -191,7 +192,11 @@
     var f = '';
     if (it.tipo === 'libro') {
       var grados = PM.GRADOS.slice(); if (it.grado && grados.indexOf(it.grado) < 0) grados.push(it.grado);
-      f = '<div class="grid2"><label>Grado' + sel('grado', it.grado, [['', 'Elegí…']].concat(grados.map(function (g) { return [g, g]; }))) + '</label>' +
+      f = '<label>ISBN <span class="muted">(opcional: con esto se completa solo)</span><div class="row isbn-row">' +
+        inp('isbn', it.isbn ? (PM.fmtIsbn(it.isbn) || it.isbn) : '', 'inputmode="numeric" autocomplete="off" placeholder="978-…"') +
+        '<button class="btn scan" data-action="escanearItem" type="button" aria-label="Escanear código de barras">📷</button></div>' +
+        (it._hint ? '<small class="hint">' + esc(it._hint) + '</small>' : '') + '</label>' +
+        '<div class="grid2"><label>Grado' + sel('grado', it.grado, [['', 'Elegí…']].concat(grados.map(function (g) { return [g, g]; }))) + '</label>' +
         '<label>Materia' + inp('materia', it.materia, 'list="dl-materias" placeholder="Matemática"') + '</label></div>' +
         '<label>Título / editorial <span class="muted">(opcional)</span>' + inp('titulo', it.titulo, 'placeholder="ej: Biciencias 4"') + '</label>';
     } else if (it.tipo === 'uniforme') {
@@ -240,6 +245,12 @@
     var k = e.target.dataset.k; if (!k) return;
     var card = e.target.closest('[data-i]'); var i = +card.dataset.i;
     S.items[i][k] = e.target.value;
+    if (k === 'isbn') {
+      var n = PM.normIsbn(e.target.value);
+      if (n && n !== S.items[i]._buscado) { S.items[i].isbn = n; return buscarIsbn(i); }
+      if (e.type === 'change') { renderMsgs(i); updateBar(); }
+      return;
+    }
     if (k === 'tipo' || k === 'intent' || (k === 'prenda' && e.type === 'change')) {
       var y = window.scrollY; renderItems(); window.scrollTo(0, y);
     } else { renderMsgs(i); updateBar(); }
@@ -253,11 +264,13 @@
     interpretar: function () {
       var txt = $('#pub-texto').value;
       if (!txt.trim()) return toast('Escribí algo primero 🙂');
-      var nuevos = PM.parse(txt, { intent: S.pubIntent, materias: S.data.materias, prendas: S.data.prendas });
+      var nuevos = PM.parse(txt, { intent: S.pubIntent, materias: S.data.materias, prendas: S.data.prendas, catalogo: S.data.catalogo });
       if (!nuevos.length) return toast('No encontré nada para publicar.');
+      var base = S.items.length;
       S.items = S.items.concat(nuevos);
       $('#pub-texto').value = '';
       renderItems();
+      nuevos.forEach(function (it, j) { if (it.isbn) buscarIsbn(base + j); });
       var bad = nuevos.filter(function (it) { return !PM.validate(it).ok; }).length;
       toast(bad ? 'Entendí ' + nuevos.length + '. A ' + bad + ' les falta algún dato.' : 'Entendí ' + nuevos.length + '. ¡Revisá y publicá!');
     },
@@ -310,8 +323,66 @@
       }).catch(function (e) { busy(false); closeModal(); toast(e.message); });
     },
 
-    cerrarModal: closeModal
+    cerrarModal: closeModal,
+
+    escanear: function () {
+      pedirFoto(function (isbn) {
+        S.items.push({ intent: S.pubIntent, tipo: 'libro', isbn: isbn, grado: '', materia: '', titulo: '', prenda: '', talle: '', frisa: '', detalle: '', texto: '' });
+        renderItems();
+        buscarIsbn(S.items.length - 1);
+        var last = $('#pub-items .item:last-of-type'); if (last) last.scrollIntoView({ behavior: 'smooth' });
+      });
+    },
+
+    escanearItem: function (el) {
+      var i = +el.closest('[data-i]').dataset.i;
+      pedirFoto(function (isbn) { S.items[i].isbn = isbn; buscarIsbn(i); });
+    }
   };
+
+  // ------------------------------------------------------------ ISBN: catálogo + escáner
+  function rerenderKeepScroll() { var y = window.scrollY; renderItems(); window.scrollTo(0, y); }
+
+  function buscarIsbn(i) {
+    var it = S.items[i]; if (!it || !it.isbn) return;
+    it._buscado = it.isbn;
+    PM.fillFromCatalog(it, S.data.catalogo);
+    if (S.data.catalogo[it.isbn]) {
+      it._hint = '📚 Ya lo cargó alguien de la comunidad: completamos lo que sabíamos.';
+      return rerenderKeepScroll();
+    }
+    it._hint = 'Buscando el libro…';
+    rerenderKeepScroll();
+    api('apiIsbn', S.token, it.isbn).then(function (r) {
+      if (S.items[i] !== it) return;
+      if (r.titulo && !it.titulo) it.titulo = r.titulo;
+      if (r.materia && !it.materia) it.materia = r.materia;
+      if (r.grado && !it.grado) it.grado = r.grado;
+      it._hint = r.fuente === 'google' ? 'Encontramos el título. Completá materia y grado, así al próximo le sale solo.'
+        : 'Es la primera vez que aparece este libro: completá los datos y le sirven al próximo.';
+      rerenderKeepScroll();
+    }).catch(function () { it._hint = ''; rerenderKeepScroll(); });
+  }
+
+  function pedirFoto(cb) {
+    var input = $('#scan-file');
+    input.value = '';
+    input.onchange = function () {
+      var f = input.files && input.files[0]; if (!f) return;
+      busy(true);
+      Scanner.leer(f).then(function (code) {
+        busy(false);
+        var isbn = PM.normIsbn(code);
+        if (!isbn) return toast('Leí ' + code + ', pero no es un ISBN de libro. Probá escribirlo: está arriba del código de barras.');
+        toast('ISBN ' + PM.fmtIsbn(isbn) + ' ✔');
+        cb(isbn);
+      }).catch(function (e) {
+        busy(false);
+        toast(e.message || 'No pude leer el código. Probá con más luz, de cerca y derecho, o escribilo a mano.');
+      });
+    };
+    input.click();
+  }
 
   function modal(html) { $('#modal-box').innerHTML = html; $('#modal').classList.remove('hidden'); }
   function closeModal() { $('#modal').classList.add('hidden'); }

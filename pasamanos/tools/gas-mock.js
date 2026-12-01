@@ -65,6 +65,11 @@
     },
     sleep: function () {}
   };
+  // Por defecto Google Books "no conoce" el libro. Tests/preview pueden reemplazar __mock.books_api.
+  g.UrlFetchApp = { fetch: function (url) {
+    var body = (g.__mock.books_api || function () { return { totalItems: 0 }; })(url);
+    return { getResponseCode: function () { return 200; }, getContentText: function () { return JSON.stringify(body); } };
+  } };
   g.Logger = { log: function () { if (g.console) console.log.apply(console, arguments); } };
   g.__mock = { books: books, props: props, cache: cache };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
