@@ -1,0 +1,70 @@
+// Mock mínimo de los servicios de Apps Script que usa Code.gs.
+// Sirve para tests en node y para la vista previa en el navegador.
+(function (g) {
+  var props = {}, cache = {}, books = {};
+
+  function Range(sh, r, c, nr, nc) { this.sh = sh; this.r = r; this.c = c; this.nr = nr; this.nc = nc; }
+  Range.prototype.getValues = function () {
+    var out = [];
+    for (var i = 0; i < this.nr; i++) {
+      var row = this.sh.data[this.r - 1 + i] || [];
+      var o = [];
+      for (var j = 0; j < this.nc; j++) { var v = row[this.c - 1 + j]; o.push(v === undefined ? '' : v); }
+      out.push(o);
+    }
+    return out;
+  };
+  Range.prototype.setValues = function (vals) {
+    for (var i = 0; i < vals.length; i++) {
+      var ri = this.r - 1 + i;
+      this.sh.data[ri] = this.sh.data[ri] || [];
+      for (var j = 0; j < vals[i].length; j++) {
+        var v = vals[i][j];
+        if (typeof v === 'string' && v.charAt(0) === "'") v = v.slice(1); // como Sheets: el apóstrofo fuerza texto
+        this.sh.data[ri][this.c - 1 + j] = v;
+      }
+    }
+    return this;
+  };
+  Range.prototype.setFontWeight = Range.prototype.setNumberFormat = function () { return this; };
+
+  function Sheet(name) { this.name = name; this.data = []; }
+  Sheet.prototype.getRange = function (r, c, nr, nc) {
+    if (typeof r === 'string') return new Range(this, 1, 1, 0, 0);
+    return new Range(this, r, c, nr || 1, nc || 1);
+  };
+  Sheet.prototype.getDataRange = function () {
+    var nc = this.data.reduce(function (m, r) { return Math.max(m, r.length); }, 0);
+    return new Range(this, 1, 1, this.data.length, nc);
+  };
+  Sheet.prototype.getLastRow = function () { return this.data.length; };
+  Sheet.prototype.appendRow = function (row) { this.data.push(row.slice()); return this; };
+  Sheet.prototype.setFrozenRows = function () {};
+
+  function Book(name) { this.id = 'ss' + Object.keys(books).length; this.sheets = [new Sheet('Hoja 1')]; books[this.id] = this; }
+  Book.prototype.getId = function () { return this.id; };
+  Book.prototype.getUrl = function () { return 'https://docs.google.com/spreadsheets/d/' + this.id; };
+  Book.prototype.getSheets = function () { return this.sheets.slice(); };
+  Book.prototype.getSheetByName = function (n) { return this.sheets.filter(function (s) { return s.name === n; })[0] || null; };
+  Book.prototype.insertSheet = function (n) { var s = new Sheet(n); this.sheets.push(s); return s; };
+  Book.prototype.deleteSheet = function (s) { this.sheets.splice(this.sheets.indexOf(s), 1); };
+
+  g.SpreadsheetApp = { create: function (n) { return new Book(n); }, openById: function (id) { return books[id]; } };
+  g.PropertiesService = { getScriptProperties: function () {
+    return { getProperty: function (k) { return props[k] || null; }, setProperty: function (k, v) { props[k] = String(v); } };
+  } };
+  g.CacheService = { getScriptCache: function () {
+    return { get: function (k) { return cache[k] || null; }, put: function (k, v) { cache[k] = v; }, remove: function (k) { delete cache[k]; } };
+  } };
+  g.LockService = { getScriptLock: function () { return { waitLock: function () {}, releaseLock: function () {} }; } };
+  g.Utilities = {
+    getUuid: function () {
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+        var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+      });
+    },
+    sleep: function () {}
+  };
+  g.Logger = { log: function () { if (g.console) console.log.apply(console, arguments); } };
+  g.__mock = { books: books, props: props, cache: cache };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

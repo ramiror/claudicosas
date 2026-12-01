@@ -1,0 +1,110 @@
+// node --test test/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ctx = {};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/Shared.gs'), 'utf8') + '\nthis.PM = PM;', ctx);
+const PM = new Proxy(ctx.PM, { get: (o, k) => typeof o[k] === "function" ? (...a) => JSON.parse(JSON.stringify(o[k](...a)) ?? "null") : o[k] });
+const pick = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
+
+test('libro simple', () => {
+  const [i] = PM.parse('Tengo el libro de matemáticas de 4º grado disponible');
+  assert.deepEqual(pick(i, ['intent', 'tipo', 'materia', 'grado']),
+    { intent: 'ofrezco', tipo: 'libro', materia: 'Matemática', grado: '4º grado' });
+  assert.ok(PM.validate(i).ok);
+});
+
+test('variantes de grado', () => {
+  const g = t => PM.parse('busco libro de lengua ' + t)[0].grado;
+  assert.equal(g('de 6º grado'), '6º grado');
+  assert.equal(g('6to'), '6º grado');
+  assert.equal(g('de sexto grado'), '6º grado');
+  assert.equal(g('de 6'), '6º grado');
+  assert.equal(g('2do año'), '2º año');
+  assert.equal(g('sala de 5'), 'Sala de 5');
+});
+
+test('uniforme con frisa', () => {
+  const [i] = PM.parse('tengo un pantalón de gimnasia talle 2 con frisa');
+  assert.deepEqual(pick(i, ['tipo', 'prenda', 'talle', 'frisa']),
+    { tipo: 'uniforme', prenda: 'Pantalón de gimnasia', talle: '2', frisa: 'si' });
+  assert.ok(PM.validate(i).ok);
+});
+
+test('buzo sin frisa con manchita, detalle conservado', () => {
+  const [i] = PM.parse('tengo un buzo talle 4 sin frisa con una manchita');
+  assert.equal(i.prenda, 'Buzo'); assert.equal(i.talle, '4'); assert.equal(i.frisa, 'no');
+  assert.match(i.detalle, /manchita/);
+});
+
+test('faltan datos -> errores', () => {
+  const [i] = PM.parse('tengo un buzo talle 6');
+  const v = PM.validate(i);
+  assert.equal(v.ok, false);
+  assert.deepEqual(v.errors, ['Falta si es con o sin frisa']);
+  const [l] = PM.parse('busco el libro de inglés');
+  assert.deepEqual(PM.validate(l).errors, ['Falta el grado']);
+});
+
+test('varios ítems en un mensaje, hereda intención', () => {
+  const items = PM.parse('Hola! Tengo:\n- libro de mate de 4to\n- libro de lengua de 6º grado\nBusco buzo talle 8 con o sin frisa');
+  assert.equal(items.length, 3);
+  assert.deepEqual(items.map(i => i.intent), ['ofrezco', 'ofrezco', 'busco']);
+  assert.equal(items[2].frisa, 'indistinto');
+  assert.ok(items.every(i => PM.validate(i).ok));
+});
+
+test('tengo X busco Y en una línea', () => {
+  const items = PM.parse('tengo chomba talle 10, busco chomba talle 12');
+  assert.deepEqual(items.map(i => [i.intent, i.talle]), [['ofrezco', '10'], ['busco', '12']]);
+});
+
+test('materias aprendidas de la comunidad', () => {
+  const [i] = PM.parse('tengo el libro de Robótica de 5to', { materias: ['Robótica'] });
+  assert.equal(i.materia, 'Robótica');
+});
+
+test('otro', () => {
+  const [i] = PM.parse('regalo flauta dulce yamaha');
+  assert.equal(i.tipo, 'otro');
+  const v = PM.validate(i);
+  assert.ok(v.ok); assert.equal(v.warnings.length, 1);
+});
+
+test('compatibles', () => {
+  const C = (t, o) => PM.clean(PM.parse(t, o)[0]);
+  assert.ok(PM.compatibles(C('tengo libro de matematicas de 4 grado'), C('busco el de mate de cuarto grado')));
+  assert.ok(!PM.compatibles(C('tengo libro de mate de 4 grado'), C('busco libro de mate de 5 grado')));
+  assert.ok(!PM.compatibles(C('tengo libro de mate de 4 grado'), C('tengo libro de mate de 4 grado')));
+  assert.ok(PM.compatibles(C('tengo buzo talle 4 sin frisa'), C('busco buzo t 4 con o sin frisa')));
+  assert.ok(!PM.compatibles(C('tengo buzo talle 4 sin frisa'), C('busco buzo talle 4 con frisa')));
+  assert.ok(PM.compatibles(C('regalo flauta dulce yamaha'), C('busco una flauta dulce')));
+});
+
+test('toWa', () => {
+  assert.equal(PM.toWa('11 2345 6789'), '5491123456789');
+  assert.equal(PM.toWa('011 15 2345 6789'), '5491123456789');
+  assert.equal(PM.toWa('+54 9 11 2345-6789'), '5491123456789');
+  assert.equal(PM.toWa('0221 15 456 7890'), '5492214567890');
+  assert.equal(PM.toWa('+598 99 123 456'), '59899123456');
+  assert.equal(PM.toWa('1234'), '');
+});
+
+test('clean canoniza', () => {
+  const c = PM.clean({ intent: 'ofrezco', tipo: 'libro', grado: '4º grado', materia: 'matematicas', detalle: ' x ' });
+  assert.equal(c.materia, 'Matemática'); assert.equal(c.detalle, 'x');
+});
+
+test('detalle = solo lo que sobra', () => {
+  const d = t => PM.parse(t)[0].detalle;
+  assert.equal(d('Tengo el libro de matemáticas de 4º grado disponible'), '');
+  assert.equal(d('tengo un buzo talle 4 sin frisa con una manchita'), 'Con una manchita');
+  assert.equal(d('pantalón de gimnasia talle 2 con frisa, impecable'), 'Impecable');
+  const [i] = PM.parse('tengo libro de lengua de 6to "Prácticas del lenguaje 6" forrado');
+  assert.equal(i.materia, 'Lengua'); assert.equal(i.titulo, 'Prácticas del lenguaje 6'); assert.equal(i.detalle, 'Forrado');
+  assert.equal(PM.parse('busco "Biciencias 5" de 5to grado')[0].materia, 'Biciencias');
+  assert.equal(d('regalo flauta dulce yamaha'), 'Flauta dulce yamaha');
+});

@@ -1,0 +1,32 @@
+name: pasamanos-deploy
+
+# Release = tag "pasamanos-v*". Actualiza el MISMO deployment => la URL no cambia.
+# Secrets: CLASPRC_JSON (contenido de ~/.clasprc.json tras `clasp login`)
+# Variables: SCRIPT_ID, DEPLOYMENT_ID
+on:
+  push:
+    tags: ['pasamanos-v*']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pasamanos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm test
+      - run: npm i -g @google/clasp@2.4.2
+      - name: Credenciales clasp
+        env:
+          CLASPRC: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ vars.SCRIPT_ID }}
+        run: |
+          printf '%s' "$CLASPRC" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"src"}' "$SCRIPT_ID" > .clasp.json
+      - run: clasp push -f
+      - run: clasp deploy -i "${{ vars.DEPLOYMENT_ID }}" -d "${GITHUB_REF_NAME}"

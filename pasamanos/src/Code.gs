@@ -1,0 +1,269 @@
+/**
+ * Pasamanos — backend Apps Script. Base de datos: una Google Sheet.
+ *
+ * Primera vez: ejecutar setup() desde el editor. Crea la planilla, las
+ * pestañas y la config con un código de comunidad al azar.
+ */
+
+var COLS = {
+  Config: ['clave', 'valor', 'nota'],
+  Usuarios: ['id', 'token', 'nombre', 'telefono', 'aprobado', 'creado', 'ultimoAcceso'],
+  Publicaciones: ['id', 'usuarioId', 'intent', 'tipo', 'grado', 'materia', 'titulo', 'prenda', 'talle', 'frisa',
+    'detalle', 'texto', 'estado', 'creado', 'actualizado'],
+  Contactos: ['fecha', 'usuarioId', 'publicacionId', 'duenoId']
+};
+
+var DEFAULTS = [
+  ['NOMBRE', 'Pasamanos', 'Nombre que ve la gente arriba de todo'],
+  ['CODIGO', '', 'Código de la comunidad. Cambialo cuando quieras (los ya registrados siguen adentro)'],
+  ['REQUIERE_APROBACION', 'no', 'si = cada registro nuevo espera que pongas "si" en Usuarios.aprobado'],
+  ['MAX_CONTACTOS_DIA', '40', 'Cuántos teléfonos puede pedir una persona por día'],
+  ['DIAS_VENCIMIENTO', '200', 'Las publicaciones más viejas que esto se ocultan solas']
+];
+
+// ---------------------------------------------------------------- web
+
+function doGet() {
+  var t = HtmlService.createTemplateFromFile('Index');
+  t.nombre = config_().NOMBRE || 'Pasamanos';
+  return t.evaluate()
+    .setTitle(t.nombre)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function include(name) {
+  return HtmlService.createHtmlOutputFromFile(name).getContent();
+}
+
+/** Shared.gs tal cual, para el navegador. Una sola fuente de verdad. */
+function sharedSource() {
+  return 'var PM = (' + PM_factory.toString() + ')();';
+}
+
+// ---------------------------------------------------------------- setup
+
+function setup() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('SPREADSHEET_ID');
+  var ss = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.create('Pasamanos - datos');
+  props.setProperty('SPREADSHEET_ID', ss.getId());
+
+  Object.keys(COLS).forEach(function (name) {
+    var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    sh.getRange(1, 1, 1, COLS[name].length).setValues([COLS[name]]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    if (name !== 'Contactos') sh.getRange('A:Z').setNumberFormat('@'); // todo texto: "2" no es 2, "4º" no es fecha
+  });
+  var hoja1 = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
+  if (hoja1 && ss.getSheets().length > 1) ss.deleteSheet(hoja1);
+
+  var cfg = ss.getSheetByName('Config');
+  var have = cfg.getDataRange().getValues().map(function (r) { return r[0]; });
+  DEFAULTS.forEach(function (d) {
+    if (have.indexOf(d[0]) < 0) {
+      var row = d.slice();
+      if (row[0] === 'CODIGO') row[1] = randomCode_();
+      cfg.appendRow(row);
+    }
+  });
+  CacheService.getScriptCache().remove('cfg');
+  Logger.log('Planilla: ' + ss.getUrl());
+  Logger.log('Código de la comunidad: ' + config_().CODIGO);
+}
+
+function randomCode_() {
+  var w = ['girasol', 'pizarron', 'recreo', 'tiza', 'mochila', 'cartuchera', 'campana', 'globo', 'lapiz', 'patio'];
+  return w[Math.floor(Math.random() * w.length)] + (100 + Math.floor(Math.random() * 900));
+}
+
+// ---------------------------------------------------------------- helpers planilla
+
+function ss_() {
+  var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  if (!id) throw new Error('La app no está configurada (falta correr setup()).');
+  return SpreadsheetApp.openById(id);
+}
+
+function sheet_(name) { return ss_().getSheetByName(name); }
+
+function rows_(name) {
+  var values = sheet_(name).getDataRange().getValues();
+  var head = values.shift();
+  return values.map(function (r, i) {
+    var o = { _row: i + 2 };
+    head.forEach(function (h, j) { o[h] = r[j]; });
+    return o;
+  });
+}
+
+// Evita que "=IMPORTXML(...)" se vuelva fórmula en la planilla.
+function safe_(v) {
+  if (v instanceof Date) return v;
+  v = v == null ? '' : String(v);
+  return /^[=+\-@]/.test(v) ? "'" + v : v;
+}
+
+function toRow_(name, obj) { return COLS[name].map(function (c) { return safe_(obj[c]); }); }
+
+function append_(name, objs) {
+  if (!objs.length) return;
+  var sh = sheet_(name);
+  sh.getRange(sh.getLastRow() + 1, 1, objs.length, COLS[name].length)
+    .setValues(objs.map(function (o) { return toRow_(name, o); }));
+}
+
+function update_(name, obj) {
+  sheet_(name).getRange(obj._row, 1, 1, COLS[name].length).setValues([toRow_(name, obj)]);
+}
+
+function config_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('cfg');
+  if (hit) return JSON.parse(hit);
+  var cfg = {};
+  try { rows_('Config').forEach(function (r) { cfg[r.clave] = String(r.valor).trim(); }); } catch (e) { /* sin setup */ }
+  cache.put('cfg', JSON.stringify(cfg), 60);
+  return cfg;
+}
+
+function withLock_(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+function uid_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 12); }
+
+function auth_(token, allowPending) {
+  if (!token || String(token).length < 20) throw new Error('SESION');
+  var u = rows_('Usuarios').filter(function (r) { return r.token === token; })[0];
+  if (!u) throw new Error('SESION');
+  if (!allowPending && u.aprobado !== 'si') throw new Error('PENDIENTE');
+  return u;
+}
+
+function displayName_(nombre) {
+  var p = String(nombre || '').trim().split(/\s+/);
+  return p[0] + (p[1] ? ' ' + p[1].charAt(0).toUpperCase() + '.' : '');
+}
+
+// ---------------------------------------------------------------- API (google.script.run)
+
+/** Registro y también "volver a entrar" desde otro teléfono: código + mismo número. */
+function apiEntrar(form) {
+  form = form || {};
+  var cfg = config_();
+  if (!cfg.CODIGO || PM.normalize(form.codigo) !== PM.normalize(cfg.CODIGO)) {
+    Utilities.sleep(1500);
+    throw new Error('El código de la comunidad no es correcto. Pedíselo a quien te pasó el link.');
+  }
+  var tel = PM.toWa(form.telefono);
+  if (!tel) throw new Error('Revisá el teléfono: código de área + número, sin 0 ni 15. Ej: 11 2345 6789');
+  var nombre = String(form.nombre || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+
+  return withLock_(function () {
+    var now = new Date().toISOString();
+    var u = rows_('Usuarios').filter(function (r) { return String(r.telefono) === tel; })[0];
+    if (u) {
+      if (u.aprobado === 'bloqueado') throw new Error('Este número no puede entrar. Hablá con quien administra.');
+      u.token = Utilities.getUuid() + Utilities.getUuid();
+      if (nombre) u.nombre = nombre;
+      u.ultimoAcceso = now;
+      update_('Usuarios', u);
+    } else {
+      if (nombre.length < 3) throw new Error('Es tu primera vez: poné tu nombre y apellido.');
+      u = {
+        id: uid_(), token: Utilities.getUuid() + Utilities.getUuid(), nombre: nombre, telefono: tel,
+        aprobado: cfg.REQUIERE_APROBACION === 'si' ? 'no' : 'si', creado: now, ultimoAcceso: now
+      };
+      append_('Usuarios', [u]);
+    }
+    return { token: u.token };
+  });
+}
+
+/** Todo lo que necesita la app en un solo viaje. Sin teléfonos. */
+function apiDatos(token) {
+  var me = auth_(token, true);
+  var cfg = config_();
+  var out = {
+    nombre: cfg.NOMBRE || 'Pasamanos',
+    me: { nombre: me.nombre, aprobado: me.aprobado === 'si' },
+    posts: [], materias: [], prendas: []
+  };
+  if (!out.me.aprobado) return out;
+
+  var users = {};
+  rows_('Usuarios').forEach(function (u) { users[u.id] = u; });
+  var limite = Date.now() - (parseInt(cfg.DIAS_VENCIMIENTO, 10) || 200) * 864e5;
+  var mats = {}, prs = {};
+
+  rows_('Publicaciones').forEach(function (p) {
+    if (p.estado !== 'activa') return;
+    var owner = users[p.usuarioId];
+    if (!owner || owner.aprobado !== 'si') return;
+    var creado = new Date(p.creado);
+    if (isNaN(creado.getTime())) creado = new Date(0);
+    if (creado.getTime() < limite) return;
+    if (p.materia) mats[p.materia] = 1;
+    if (p.prenda) prs[p.prenda] = 1;
+    out.posts.push({
+      id: p.id, mine: p.usuarioId === me.id, autor: displayName_(owner.nombre),
+      intent: p.intent, tipo: p.tipo, grado: String(p.grado), materia: String(p.materia), titulo: String(p.titulo),
+      prenda: String(p.prenda), talle: String(p.talle), frisa: String(p.frisa), detalle: String(p.detalle),
+      creado: creado.toISOString()
+    });
+  });
+  out.materias = Object.keys(mats).sort();
+  out.prendas = Object.keys(prs).sort();
+  return out;
+}
+
+function apiPublicar(token, items) {
+  var me = auth_(token);
+  if (!Array.isArray(items) || !items.length) throw new Error('No hay nada para publicar.');
+  if (items.length > 30) throw new Error('Máximo 30 por vez.');
+  var now = new Date().toISOString();
+  var nuevos = items.map(function (raw, i) {
+    var c = PM.clean(raw || {});
+    var v = PM.validate(c);
+    if (!v.ok) throw new Error('Ítem ' + (i + 1) + ': ' + v.errors.join(', '));
+    c.id = uid_(); c.usuarioId = me.id; c.texto = String(raw.texto || '').slice(0, 500);
+    c.estado = 'activa'; c.creado = now; c.actualizado = now;
+    return c;
+  });
+  withLock_(function () { append_('Publicaciones', nuevos); });
+  return apiDatos(token);
+}
+
+function apiCerrar(token, postId) {
+  var me = auth_(token);
+  withLock_(function () {
+    var p = rows_('Publicaciones').filter(function (r) { return r.id === postId; })[0];
+    if (!p || p.usuarioId !== me.id) throw new Error('No encontré esa publicación.');
+    p.estado = 'cerrada'; p.actualizado = new Date().toISOString();
+    update_('Publicaciones', p);
+  });
+  return apiDatos(token);
+}
+
+/** Único lugar donde sale un teléfono. Queda registrado y con tope diario. */
+function apiContacto(token, postId) {
+  var me = auth_(token);
+  var cfg = config_();
+  var p = rows_('Publicaciones').filter(function (r) { return r.id === postId && r.estado === 'activa'; })[0];
+  if (!p) throw new Error('Esa publicación ya no está.');
+  if (p.usuarioId === me.id) throw new Error('Es tuya 😅');
+  var owner = rows_('Usuarios').filter(function (u) { return u.id === p.usuarioId; })[0];
+  if (!owner || owner.aprobado !== 'si') throw new Error('Esa persona ya no está en la comunidad.');
+
+  var desde = Date.now() - 864e5;
+  var hoy = rows_('Contactos').filter(function (c) {
+    return c.usuarioId === me.id && new Date(c.fecha).getTime() > desde;
+  }).length;
+  if (hoy >= (parseInt(cfg.MAX_CONTACTOS_DIA, 10) || 40)) throw new Error('Llegaste al máximo de contactos por hoy. Probá mañana.');
+
+  sheet_('Contactos').appendRow([new Date(), me.id, p.id, owner.id]);
+  return { nombre: displayName_(owner.nombre), telefono: String(owner.telefono) };
+}

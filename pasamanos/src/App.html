@@ -1,0 +1,350 @@
+<script>
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------ estado
+  var S = {
+    token: store('pm_token'),
+    data: null,
+    view: 'inicio',
+    pubIntent: 'ofrezco',
+    items: [],
+    exIntent: 'ofrezco', exTipo: '', exQ: ''
+  };
+
+  function store(k, v) {
+    try {
+      if (arguments.length === 1) return localStorage.getItem(k) || '';
+      if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+    } catch (e) { return ''; }
+  }
+
+  // ------------------------------------------------------------ utils
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function toast(msg) {
+    var t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.add('hidden'); }, 3500);
+  }
+  function busy(on) { $('#busy').classList.toggle('hidden', !on); }
+  function hace(iso) {
+    var d = Math.floor((Date.now() - new Date(iso).getTime()) / 864e5);
+    return d <= 0 ? 'hoy' : d === 1 ? 'ayer' : 'hace ' + d + ' días';
+  }
+  function fmtTel(t) { return t.indexOf('549') === 0 ? '+54 9 ' + t.slice(3, 5) + ' ' + t.slice(5, 9) + '-' + t.slice(9) : '+' + t; }
+
+  function api(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (ok, ko) {
+      google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) {
+        var m = (e && e.message) || String(e);
+        if (/SESION/.test(m)) { logout(); return ko(new Error('Tu sesión venció, volvé a entrar.')); }
+        if (/PENDIENTE/.test(m)) { show('pendiente'); return ko(new Error('Tu registro está pendiente.')); }
+        ko(new Error(m.replace(/^Error:\s*/, '').replace(/^Exception:\s*/, '')));
+      })[fn].apply(null, args);
+    });
+  }
+
+  // ------------------------------------------------------------ navegación
+  function show(view) {
+    S.view = view;
+    $$('.view').forEach(function (v) { v.classList.toggle('on', v.id === 'v-' + view); });
+    var logged = ['inicio', 'explorar', 'publicar', 'mias'].indexOf(view) >= 0;
+    $('#tabs').classList.toggle('hidden', !logged);
+    $$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.view === view); });
+    if (logged) render();
+    window.scrollTo(0, 0);
+  }
+
+  function logout() { S.token = ''; store('pm_token', null); S.data = null; show('entrar'); }
+
+  function cargar() {
+    if (!S.token) return show('entrar');
+    show('cargando');
+    return api('apiDatos', S.token).then(setData).catch(function (e) {
+      if (S.view === 'cargando') show('entrar');
+      toast(e.message);
+    });
+  }
+
+  function setData(d) {
+    S.data = d;
+    $('#titulo').textContent = d.nombre;
+    if (!d.me.aprobado) return show('pendiente');
+    if (['inicio', 'explorar', 'publicar', 'mias'].indexOf(S.view) < 0) S.view = 'inicio';
+    show(S.view);
+  }
+
+  // ------------------------------------------------------------ render
+  function render() {
+    if (!S.data) return;
+    var m = matches();
+    var total = m.reduce(function (a, x) { return a + x.others.length; }, 0);
+    var b = $('#tabs [data-view=inicio]');
+    b.innerHTML = '<span>🤝' + (total ? '<i class="badge">' + total + '</i>' : '') + '</span>Coincidencias';
+    if (S.view === 'inicio') renderInicio(m);
+    if (S.view === 'explorar') renderExplorar();
+    if (S.view === 'publicar') renderItems();
+    if (S.view === 'mias') renderMias();
+  }
+
+  function mine() { return S.data.posts.filter(function (p) { return p.mine; }); }
+
+  function matches() {
+    var others = S.data.posts.filter(function (p) { return !p.mine; });
+    return mine().map(function (p) {
+      return { post: p, others: others.filter(function (o) { return PM.compatibles(p, o); }) };
+    });
+  }
+
+  function tag(p) { return '<span class="tag ' + p.intent + '">' + (p.intent === 'ofrezco' ? 'Ofrece' : 'Busca') + '</span>'; }
+
+  function postRow(p, opts) {
+    opts = opts || {};
+    var det = p.detalle && PM.normalize(p.detalle) !== PM.normalize(PM.resumen(p)) ? '<div class="det">' + esc(p.detalle) + '</div>' : '';
+    var right = opts.contact ? '<button class="btn sm primary" data-action="contactar" data-id="' + esc(p.id) + '">Contactar</button>'
+      : opts.cerrar ? '<button class="btn sm" data-action="cerrar" data-id="' + esc(p.id) + '">Ya está ✔</button>' : '';
+    return '<div class="post"><div class="body">' +
+      '<div>' + tag(p) + (opts.autor ? '<b>' + esc(p.autor) + '</b> · ' : '') + '<span class="muted small">' + hace(p.creado) + '</span></div>' +
+      '<div class="what">' + esc(PM.resumen(p)) + '</div>' + det + '</div>' + right + '</div>';
+  }
+
+  function renderInicio(m) {
+    var el = $('#inicio-body');
+    if (!m.length) {
+      el.innerHTML = '<div class="empty"><p>Todavía no publicaste nada.</p><p>Contá qué tenés y qué buscás, y acá te aparece quién matchea.</p>' +
+        '<button class="btn primary" data-goto="publicar">Publicar</button></div>';
+      return;
+    }
+    var con = m.filter(function (x) { return x.others.length; });
+    var sin = m.filter(function (x) { return !x.others.length; });
+    var html = '';
+    if (con.length) {
+      html += '<h3>Gente que tiene lo que buscás o busca lo que tenés</h3>';
+      html += con.map(function (x) {
+        return '<div class="card match"><div class="muted small">Tu publicación</div>' + postRow(x.post) +
+          '<div class="others">' + x.others.map(function (o) { return postRow(o, { contact: true, autor: true }); }).join('') + '</div></div>';
+      }).join('');
+    } else {
+      html += '<div class="empty">Por ahora nadie matchea con lo tuyo. Pegá una vuelta en unos días (o mirá en Explorar).</div>';
+    }
+    if (sin.length) {
+      html += '<h3>Todavía sin coincidencias</h3><div class="card">' +
+        sin.map(function (x) { return postRow(x.post); }).join('<hr style="border:0;border-top:1px solid var(--line)">') + '</div>';
+    }
+    el.innerHTML = html;
+  }
+
+  function renderExplorar() {
+    var q = PM.normalize(S.exQ).split(' ').filter(Boolean);
+    var list = S.data.posts.filter(function (p) {
+      if (S.exIntent && p.intent !== S.exIntent) return false;
+      if (S.exTipo && p.tipo !== S.exTipo) return false;
+      if (!q.length) return true;
+      var hay = PM.normalize([PM.resumen(p), p.detalle, p.autor].join(' '));
+      return q.every(function (w) { return hay.indexOf(w) >= 0; });
+    }).sort(function (a, b) { return a.creado < b.creado ? 1 : -1; });
+    $('#ex-list').innerHTML = list.length
+      ? list.map(function (p) { return '<div class="card">' + postRow(p, { contact: !p.mine, autor: true }) + '</div>'; }).join('')
+      : '<div class="empty">No hay nada con esos filtros.</div>';
+  }
+
+  function renderMias() {
+    var l = mine();
+    $('#mias-list').innerHTML = (l.length
+      ? '<h3>Tus publicaciones activas</h3>' + l.map(function (p) { return '<div class="card">' + postRow(p, { cerrar: true }) + '</div>'; }).join('')
+      : '<div class="empty">No tenés publicaciones activas.</div>') +
+      '<p class="center muted small">Cuando ya lo vendiste, regalaste o conseguiste, tocá "Ya está" así no te escriben de más.</p>' +
+      '<p class="center"><button class="linkbtn" data-action="salir">Salir de este teléfono</button></p>';
+  }
+
+  // ------------------------------------------------------------ editor de ítems
+  function vocab() {
+    return {
+      materias: Object.keys(PM.MATERIAS).concat(S.data ? S.data.materias : []),
+      prendas: Object.keys(PM.PRENDAS).concat(S.data ? S.data.prendas : [])
+    };
+  }
+
+  function uniq(a) { var s = {}; return a.filter(function (x) { var k = PM.normalize(x); if (!k || s[k]) return false; s[k] = 1; return true; }); }
+
+  function datalists() {
+    var v = vocab();
+    return '<datalist id="dl-materias">' + uniq(v.materias).map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>' +
+      '<datalist id="dl-prendas">' + uniq(v.prendas).map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>' +
+      '<datalist id="dl-talles">' + PM.TALLES.map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>';
+  }
+
+  function sel(k, val, opts) {
+    return '<select data-k="' + k + '">' + opts.map(function (o) {
+      return '<option value="' + esc(o[0]) + '"' + (o[0] === val ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+    }).join('') + '</select>';
+  }
+  function inp(k, val, attrs) { return '<input data-k="' + k + '" value="' + esc(val) + '" ' + (attrs || '') + '>'; }
+
+  function itemCard(it, i) {
+    var f = '';
+    if (it.tipo === 'libro') {
+      var grados = PM.GRADOS.slice(); if (it.grado && grados.indexOf(it.grado) < 0) grados.push(it.grado);
+      f = '<div class="grid2"><label>Grado' + sel('grado', it.grado, [['', 'Elegí…']].concat(grados.map(function (g) { return [g, g]; }))) + '</label>' +
+        '<label>Materia' + inp('materia', it.materia, 'list="dl-materias" placeholder="Matemática"') + '</label></div>' +
+        '<label>Título / editorial <span class="muted">(opcional)</span>' + inp('titulo', it.titulo, 'placeholder="ej: Biciencias 4"') + '</label>';
+    } else if (it.tipo === 'uniforme') {
+      f = '<div class="grid2"><label>Prenda' + inp('prenda', it.prenda, 'list="dl-prendas" placeholder="Buzo"') + '</label>' +
+        '<label>Talle' + inp('talle', it.talle, 'list="dl-talles" placeholder="4"') + '</label></div>' +
+        '<label>Frisa' + sel('frisa', it.frisa, [['', PM.needsFrisa(it.prenda) ? 'Elegí…' : '—'], ['si', 'Con frisa'], ['no', 'Sin frisa']]
+          .concat(it.intent === 'busco' ? [['indistinto', 'Me da igual']] : [])) + '</label>';
+    }
+    f += '<label>' + (it.tipo === 'otro' ? '¿Qué es?' : 'Detalle / estado <span class="muted">(opcional)</span>') +
+      '<textarea data-k="detalle" rows="2" placeholder="ej: tiene una manchita, muy buen estado">' + esc(it.detalle) + '</textarea></label>';
+
+    return '<div class="card item" data-i="' + i + '">' +
+      '<div class="head"><b>' + (i + 1) + '.</b> <button class="linkbtn" data-action="quitar">Quitar</button></div>' +
+      (it.texto ? '<div class="orig">“' + esc(it.texto) + '”</div>' : '') +
+      '<div class="grid2">' +
+      '<label>¿Ofrecés o buscás?' + sel('intent', it.intent, [['', 'Elegí…'], ['ofrezco', 'Ofrezco'], ['busco', 'Busco']]) + '</label>' +
+      '<label>Tipo' + sel('tipo', it.tipo, [['libro', 'Libro'], ['uniforme', 'Uniforme'], ['otro', 'Otro']]) + '</label></div>' +
+      f + '<div class="msgs"></div></div>';
+  }
+
+  function renderItems() {
+    var el = $('#pub-items');
+    el.innerHTML = datalists() + S.items.map(itemCard).join('');
+    S.items.forEach(function (_, i) { renderMsgs(i); });
+    updateBar();
+  }
+
+  function renderMsgs(i) {
+    var card = $('#pub-items [data-i="' + i + '"]'); if (!card) return;
+    var v = PM.validate(S.items[i]);
+    card.classList.toggle('bad', !v.ok);
+    $('.msgs', card).innerHTML =
+      (v.errors.length ? '<ul class="errs">' + v.errors.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>' : '') +
+      (v.warnings.length ? '<ul class="warns">' + v.warnings.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>' : '');
+  }
+
+  function updateBar() {
+    var n = S.items.length, bad = S.items.filter(function (it) { return !PM.validate(it).ok; }).length;
+    $('#pub-bar').classList.toggle('hidden', !n);
+    var b = $('#pub-btn');
+    b.disabled = !!bad;
+    b.textContent = bad ? 'Completá ' + bad + (bad === 1 ? ' ítem' : ' ítems') + ' para publicar' : 'Publicar ' + (n === 1 ? '1 ítem' : n + ' ítems');
+  }
+
+  function onItemInput(e) {
+    var k = e.target.dataset.k; if (!k) return;
+    var card = e.target.closest('[data-i]'); var i = +card.dataset.i;
+    S.items[i][k] = e.target.value;
+    if (k === 'tipo' || k === 'intent' || (k === 'prenda' && e.type === 'change')) {
+      var y = window.scrollY; renderItems(); window.scrollTo(0, y);
+    } else { renderMsgs(i); updateBar(); }
+  }
+
+  // ------------------------------------------------------------ acciones
+  var actions = {
+    recargar: cargar,
+    salir: function () { if (confirm('¿Salir de este teléfono? Para volver vas a necesitar el código.')) logout(); },
+
+    interpretar: function () {
+      var txt = $('#pub-texto').value;
+      if (!txt.trim()) return toast('Escribí algo primero 🙂');
+      var nuevos = PM.parse(txt, { intent: S.pubIntent, materias: S.data.materias, prendas: S.data.prendas });
+      if (!nuevos.length) return toast('No encontré nada para publicar.');
+      S.items = S.items.concat(nuevos);
+      $('#pub-texto').value = '';
+      renderItems();
+      var bad = nuevos.filter(function (it) { return !PM.validate(it).ok; }).length;
+      toast(bad ? 'Entendí ' + nuevos.length + '. A ' + bad + ' les falta algún dato.' : 'Entendí ' + nuevos.length + '. ¡Revisá y publicá!');
+    },
+
+    manual: function () {
+      S.items.push({ intent: S.pubIntent, tipo: 'libro', grado: '', materia: '', titulo: '', prenda: '', talle: '', frisa: '', detalle: '', texto: '' });
+      renderItems();
+      var last = $('#pub-items .item:last-of-type'); if (last) last.scrollIntoView({ behavior: 'smooth' });
+    },
+
+    quitar: function (el) {
+      S.items.splice(+el.closest('[data-i]').dataset.i, 1);
+      renderItems();
+    },
+
+    publicar: function () {
+      busy(true);
+      api('apiPublicar', S.token, S.items).then(function (d) {
+        S.items = []; busy(false); toast('¡Publicado!');
+        S.view = 'inicio'; setData(d);
+      }).catch(function (e) { busy(false); toast(e.message); });
+    },
+
+    cerrar: function (el) {
+      if (!confirm('¿Lo sacamos de la lista?')) return;
+      busy(true);
+      api('apiCerrar', S.token, el.dataset.id).then(function (d) { busy(false); toast('Listo, sacado.'); setData(d); })
+        .catch(function (e) { busy(false); toast(e.message); });
+    },
+
+    contactar: function (el) {
+      var p = S.data.posts.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!p) return;
+      modal('<h2>Contactar a ' + esc(p.autor) + '</h2>' +
+        '<p>' + tag(p) + esc(PM.resumen(p)) + '</p>' +
+        '<p class="muted small">Precio, entrega y todo lo demás lo arreglan por WhatsApp. Vas a ver su número: usalo solo para esto.</p>' +
+        '<button class="btn primary big" data-action="verContacto" data-id="' + esc(p.id) + '">Ver contacto</button>' +
+        '<button class="btn big" data-action="cerrarModal">Cancelar</button>');
+    },
+
+    verContacto: function (el) {
+      var p = S.data.posts.filter(function (x) { return x.id === el.dataset.id; })[0];
+      busy(true);
+      api('apiContacto', S.token, p.id).then(function (c) {
+        busy(false);
+        var msg = 'Hola ' + c.nombre.split(' ')[0] + '! Te escribo desde ' + S.data.nombre + '. ' +
+          (p.intent === 'ofrezco' ? 'Vi que tenés: ' : 'Vi que buscás: ') + PM.resumen(p) + '.';
+        modal('<h2>' + esc(c.nombre) + '</h2><p style="font-size:20px">' + esc(fmtTel(c.telefono)) + '</p>' +
+          '<a class="wa" target="_blank" rel="noopener" href="https://wa.me/' + esc(c.telefono) + '?text=' + encodeURIComponent(msg) + '">Abrir WhatsApp</a>' +
+          '<button class="btn big" data-action="cerrarModal">Cerrar</button>');
+      }).catch(function (e) { busy(false); closeModal(); toast(e.message); });
+    },
+
+    cerrarModal: closeModal
+  };
+
+  function modal(html) { $('#modal-box').innerHTML = html; $('#modal').classList.remove('hidden'); }
+  function closeModal() { $('#modal').classList.add('hidden'); }
+
+  // ------------------------------------------------------------ eventos
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('[data-action]');
+    if (a && actions[a.dataset.action]) { e.preventDefault(); return actions[a.dataset.action](a); }
+    var g = e.target.closest('[data-goto]'); if (g) return show(g.dataset.goto);
+    var t = e.target.closest('#tabs [data-view]'); if (t) return show(t.dataset.view);
+    var s = e.target.closest('.seg button');
+    if (s) {
+      $$('button', s.parentNode).forEach(function (b) { b.classList.toggle('on', b === s); });
+      if (s.parentNode.id === 'pub-intent') S.pubIntent = s.dataset.v;
+      if (s.parentNode.id === 'ex-intent') { S.exIntent = s.dataset.v; renderExplorar(); }
+    }
+    if (e.target.id === 'modal') closeModal();
+  });
+
+  $('#pub-items').addEventListener('input', onItemInput);
+  $('#pub-items').addEventListener('change', onItemInput);
+  $('#ex-tipo').addEventListener('change', function (e) { S.exTipo = e.target.value; renderExplorar(); });
+  $('#ex-q').addEventListener('input', function (e) { S.exQ = e.target.value; renderExplorar(); });
+
+  $('#f-entrar').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target, err = $('#entrar-err');
+    err.textContent = ''; busy(true);
+    api('apiEntrar', { codigo: f.codigo.value, telefono: f.telefono.value, nombre: f.nombre.value }).then(function (r) {
+      busy(false); S.token = r.token; store('pm_token', r.token); cargar();
+    }).catch(function (e2) { busy(false); err.textContent = e2.message; });
+  });
+
+  cargar();
+})();
+</script>
