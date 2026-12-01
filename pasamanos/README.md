@@ -15,7 +15,9 @@ Corre en **Google Apps Script** y guarda todo en una **Google Sheet**. Costo: $0
   - Otro: una descripción.
 
   También se puede cargar con el formulario. Las materias y prendas nuevas que carga la gente entran al autocompletado y al parser.
-- **Coincidencias**: oferta y búsqueda del mismo tipo con los mismos atributos clave. "Con o sin frisa" matchea con las dos.
+- **ISBN y catálogo de la comunidad**: el ISBN es opcional. Se puede escribir en el texto ("tengo 978-950-…"), tipear en el formulario o escanear. La primera persona que publica un ISBN carga título, materia y grado en la pestaña `Libros`; a las siguientes se les completa solo. Si nadie lo cargó todavía, se busca el título en Google Books (gratis, sin clave, con caché de 6 h). En `Libros` gana el primero que carga; para corregir algo, se edita la planilla a mano.
+- **Escáner**: se saca una foto del código de barras (`<input capture>`, que abre la cámara nativa) y se lee con `BarcodeDetector` si el navegador lo trae (Chrome en Android) o con ZXing, que se baja de jsDelivr solo la primera vez que alguien escanea (unos 100 KB). No hay video en vivo porque el iframe de Apps Script no da permiso de cámara. Si la foto sale mal, se tipea el número, que está arriba del código de barras.
+- **Coincidencias**: oferta y búsqueda del mismo tipo con los mismos atributos clave. "Con o sin frisa" matchea con las dos. En libros, si los dos tienen ISBN, matchea por ISBN; si no, por grado y materia.
 - Las publicaciones vencen solas (`DIAS_VENCIMIENTO`) o con el botón "Ya está".
 
 ## Instalación (una vez)
@@ -33,6 +35,10 @@ Corre en **Google Apps Script** y guarda todo en una **Google Sheet**. Costo: $0
 4. En el editor (`npx clasp open`), ejecutá `setup()` y aceptá los permisos. En el log aparecen la URL de la planilla y el código de la comunidad.
 5. Primer deploy: `npx clasp deploy -d v1` y anotá el **deploymentId**. La URL pública es `https://script.google.com/macros/s/<deploymentId>/exec`.
 
+### Actualizar una instalación existente
+
+La planilla se migra sola: crea las pestañas y columnas que falten. Si la versión nueva usa un permiso nuevo (la v1.1 agrega `UrlFetchApp` para Google Books), abrí el editor y corré cualquier función, por ejemplo `setup`, para aceptarlo. Si no, la app falla hasta que lo aceptes.
+
 ## Releases sin copiar y pegar
 
 - Desde tu máquina: `DEPLOYMENT_ID=... npm run deploy`. Actualiza **el mismo** deployment, así que la URL no cambia.
@@ -49,6 +55,7 @@ Corre en **Google Apps Script** y guarda todo en una **Google Sheet**. Costo: $0
 ```bash
 npm test         # parser + backend contra una Sheet en memoria (tools/gas-mock.js)
 npm run preview  # dist/preview.html: la UI real con datos de ejemplo, sin Google
+# Escáner offline: ZXING_LOCAL=node_modules/@zxing/library/umd/index.min.js npm run preview
 ```
 
 `Shared.gs` es la única fuente de verdad del parser y del matching: corre en el servidor y se inyecta tal cual en el navegador (`sharedSource()`).
