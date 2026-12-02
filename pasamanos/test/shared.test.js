@@ -44,7 +44,7 @@ test('faltan datos -> errores', () => {
   const [i] = PM.parse('tengo un buzo talle 6');
   const v = PM.validate(i);
   assert.equal(v.ok, false);
-  assert.deepEqual(v.errors, ['Falta si es con o sin frisa']);
+  assert.deepEqual(v.errors, ['Falta la tela (con frisa, sin frisa, polar…)']);
   const [l] = PM.parse('busco el libro de inglés');
   assert.deepEqual(PM.validate(l).errors, ['Falta el grado']);
 });
@@ -142,4 +142,40 @@ test('matching por ISBN', () => {
   assert.ok(PM.compatibles(o, { ...base, intent: 'busco', isbn: '9788437604947' }));
   assert.ok(!PM.compatibles(o, { ...base, intent: 'busco', isbn: '9780306406157' }), 'otra editorial');
   assert.ok(PM.compatibles(o, { ...base, intent: 'busco', isbn: '' }), 'sin ISBN cae a grado+materia');
+});
+
+test('talles pegados: t4, t10, T.2, talla', () => {
+  const t = s => PM.parse('tengo buzo ' + s + ' sin frisa')[0];
+  assert.equal(t('t4').talle, '4');
+  assert.equal(t('t10').talle, '10');
+  assert.equal(t('T.2').talle, '2');
+  assert.equal(t('talla M').talle, 'M');
+  assert.equal(t('t10').detalle, '');
+});
+
+test('telas: polar, plush, liviano', () => {
+  const f = s => PM.parse(s)[0];
+  assert.equal(f('tengo buzo polar t6').frisa, 'polar');
+  assert.equal(f('tengo campera de plush talle 8').frisa, 'plush');
+  assert.equal(f('busco short de verano t4').frisa, 'liviano');
+  assert.equal(f('tengo short liviano t4').frisa, 'liviano');
+  assert.equal(PM.resumen(PM.clean(f('tengo buzo polar t6'))), 'Buzo · talle 6 · polar');
+  assert.ok(PM.validate(f('tengo buzo polar t6')).ok);
+  assert.deepEqual(PM.validate(f('tengo buzo t6')).errors, ['Falta la tela (con frisa, sin frisa, polar…)']);
+  const C = s => PM.clean(f(s));
+  assert.ok(!PM.compatibles(C('tengo buzo polar t6'), C('busco buzo con frisa t6')));
+  assert.ok(PM.compatibles(C('tengo buzo polar t6'), C('busco buzo t6 cualquier tela')));
+});
+
+test('houses', () => {
+  const [i] = PM.parse('tengo remera de Kerry t10, impecable');
+  assert.equal(i.house, 'Kerry'); assert.equal(i.prenda, 'Remera'); assert.equal(i.talle, '10');
+  assert.equal(i.detalle, 'Impecable');
+  assert.equal(PM.resumen(PM.clean(i)), 'Remera · talle 10 · Kerry');
+  assert.equal(PM.parse('busco medias house donegal talle 8')[0].house, 'Donegal');
+  const C = s => PM.clean(PM.parse(s)[0]);
+  assert.ok(PM.compatibles(C('tengo remera kerry t10'), C('busco remera kerry t10')));
+  assert.ok(!PM.compatibles(C('tengo remera kerry t10'), C('busco remera longford t10')));
+  assert.ok(PM.compatibles(C('tengo remera t10'), C('busco remera longford t10')), 'sin house no descarta');
+  assert.equal(PM.clean({ intent: 'busco', tipo: 'uniforme', prenda: 'Remera', talle: '4', house: 'Hogwarts' }).house, '');
 });

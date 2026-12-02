@@ -68,7 +68,13 @@ function PM_factory() {
     'Bufanda / cuello': ['bufanda', 'cuello polar', 'cuellito']
   };
 
-  // Prendas donde "con/sin frisa" es obligatorio.
+  // Tela / abrigo. Se guarda en el campo "frisa" (por compatibilidad con lo ya publicado).
+  var TELAS = [['si', 'Con frisa'], ['no', 'Sin frisa'], ['polar', 'Polar'], ['plush', 'Plush'], ['liviano', 'Liviano / verano']];
+  var TELA_LABEL = { si: 'con frisa', no: 'sin frisa', polar: 'polar', plush: 'plush', liviano: 'liviano', indistinto: 'cualquier tela' };
+
+  var HOUSES = ['Kerry', 'Westmeath', 'Donegal', 'Longford'];
+
+  // Prendas donde la tela es obligatoria.
   var CON_FRISA = ['Pantalón de gimnasia', 'Buzo', 'Equipo de gimnasia'];
 
   var GRADOS = ['Sala de 3', 'Sala de 4', 'Sala de 5']
@@ -137,7 +143,7 @@ function PM_factory() {
   }
 
   function parseTalle(t) {
-    var m = t.match(/\b(?:talle|t)\s+(?:n|nro|numero)?\s*(\d{1,2}|xxs|xs|s|m|l|xl|xxl|xxxl|unico)\b/);
+    var m = t.match(/\b(?:talle|talla|t)\s*(?:n|nro|numero)?\s*(\d{1,2}|xxs|xs|s|m|l|xl|xxl|xxxl|unico)\b/);
     if (!m) m = t.match(/\b(xxs|xs|xl|xxl|xxxl)\b/);
     if (!m) return '';
     var v = m[1];
@@ -146,9 +152,17 @@ function PM_factory() {
   }
 
   function parseFrisa(t) {
-    if (/\b(con o sin|sin o con)\s+fri[sz]a\b|\bindistinto\b/.test(t)) return 'indistinto';
+    if (/\b(con o sin|sin o con)\s+fri[sz]a\b|\bindistinto\b|\b(cualquier|cualquiera)\s+(tela|abrigo)\b/.test(t)) return 'indistinto';
+    if (/\bpolar\b/.test(t)) return 'polar';
+    if (/\bplush\b|\bplus\b/.test(t)) return 'plush';
+    if (/\b(livian[oa]s?|livianit[oa]|de verano|verano|veranieg[oa]|fresquit[oa])\b/.test(t)) return 'liviano';
     if (/\bsin\s+fri[sz]a\b/.test(t)) return 'no';
     if (/\bcon\s+fri[sz]a\b|\bfri[sz]ad[oa]s?\b|\bde\s+fri[sz]a\b/.test(t)) return 'si';
+    return '';
+  }
+
+  function parseHouse(t) {
+    for (var i = 0; i < HOUSES.length; i++) if (synRe(normalize(HOUSES[i])).test(t)) return HOUSES[i];
     return '';
   }
 
@@ -163,8 +177,11 @@ function PM_factory() {
   var ORD = 'primer|primero|primera|segundo|segunda|tercer|tercero|tercera|cuarto|cuarta|quinto|quinta|sexto|sexta|septimo|setimo|septima';
   var STRIP_GRADO = [/\bsala\s+(?:de\s+)?[345]\b/, /\b[1-7]\s*(?:o|ro|do|er|to|vo|mo|no)?\s+(?:grado|ano|anio)\b/,
     new RegExp('\\b(?:' + ORD + ')(?:\\s+(?:grado|ano|anio))?\\b'), /\b[1-7]\s*(?:ro|do|er|to|vo|mo|no)\b/, /\bde\s+[1-7]\b/];
-  var STRIP_TALLE = [/\b(?:talle|t)\s+(?:n|nro|numero)?\s*(?:\d{1,2}|xxs|xs|s|m|l|xl|xxl|xxxl|unico)\b/, /\b(?:xxs|xs|xl|xxl|xxxl)\b/];
-  var STRIP_FRISA = [/\b(?:con o sin|sin o con|con|sin|de)\s+fri[sz]a\b/, /\bfri[sz]ad[oa]s?\b/, /\bindistinto\b/];
+  var STRIP_TALLE = [/\b(?:talle|talla|t)\s*(?:n|nro|numero)?\s*(?:\d{1,2}|xxs|xs|s|m|l|xl|xxl|xxxl|unico)\b/, /\b(?:xxs|xs|xl|xxl|xxxl)\b/];
+  var STRIP_FRISA = [/\b(?:con o sin|sin o con|con|sin|de)\s+fri[sz]a\b/, /\bfri[sz]ad[oa]s?\b/, /\bindistinto\b/,
+    /\b(?:de\s+)?(?:polar|plush|plus)\b/, /\b(?:livian[oa]s?|livianit[oa]|de verano|verano|veranieg[oa]|fresquit[oa])\b/,
+    /\b(?:cualquier|cualquiera)\s+(?:tela|abrigo)\b/];
+  var STRIP_HOUSE = [/\b(?:del?\s+)?(?:house\s+)?(?:kerry|westmeath|donegal|longford)\b/, /\bhouse\b/];
 
   // Lo que queda después de sacar lo que ya entendimos: va como "detalle".
   // Matchea sobre el texto normalizado pero corta el original (conserva tildes).
@@ -246,7 +263,7 @@ function PM_factory() {
     var item = {
       intent: parseIntent(t) || opts.intent || '',
       tipo: '', isbn: ex.isbn, grado: '', materia: '', titulo: '',
-      prenda: '', talle: '', frisa: '', detalle: '', texto: texto
+      prenda: '', talle: '', frisa: '', house: '', detalle: '', texto: texto
     };
     var pr = findIn(buildIndex(PRENDAS, opts.prendas), t);
     var idxM = buildIndex(MATERIAS, opts.materias);
@@ -273,7 +290,8 @@ function PM_factory() {
       item.prenda = pr[1];
       item.talle = parseTalle(t);
       item.frisa = parseFrisa(t);
-      strip = strip.concat([synRe(pr[0])], STRIP_TALLE, STRIP_FRISA);
+      item.house = parseHouse(t);
+      strip = strip.concat([synRe(pr[0])], STRIP_TALLE, STRIP_FRISA, STRIP_HOUSE);
     }
     if (q && item.tipo !== 'libro') raw = ex.rest; // en uniformes/otros las comillas son parte del detalle
     item.detalle = leftover(raw, strip);
@@ -327,8 +345,9 @@ function PM_factory() {
     } else if (item.tipo === 'uniforme') {
       if (!item.prenda) errors.push('Falta qué prenda es');
       if (!item.talle) errors.push('Falta el talle');
-      if (item.prenda && needsFrisa(item.prenda) && !item.frisa) errors.push('Falta si es con o sin frisa');
-      if (item.frisa === 'indistinto' && item.intent === 'ofrezco') errors.push('Si lo ofrecés, decí si tiene frisa o no');
+      if (item.prenda && needsFrisa(item.prenda) && !item.frisa) errors.push('Falta la tela (con frisa, sin frisa, polar…)');
+      if (item.frisa === 'indistinto' && item.intent === 'ofrezco') errors.push('Si lo ofrecés, decí qué tela es');
+      if (item.house && HOUSES.indexOf(item.house) < 0) errors.push('Ese house no existe');
     } else if (item.tipo === 'otro') {
       if (normalize(item.detalle).length < 4) errors.push('Contá qué es');
       else warnings.push('No me di cuenta si es libro o uniforme: lo publico como "Otro"');
@@ -342,7 +361,7 @@ function PM_factory() {
   function clean(item) {
     var c = {
       intent: item.intent, tipo: item.tipo, isbn: '',
-      grado: '', materia: '', titulo: '', prenda: '', talle: '', frisa: '',
+      grado: '', materia: '', titulo: '', prenda: '', talle: '', frisa: '', house: '',
       detalle: String(item.detalle || '').trim().slice(0, 300)
     };
     if (item.tipo === 'libro') {
@@ -353,7 +372,8 @@ function PM_factory() {
     } else if (item.tipo === 'uniforme') {
       c.prenda = canonical(PRENDAS, item.prenda).slice(0, 60);
       c.talle = String(item.talle || '').trim().toUpperCase().replace(/^UNICO$/, 'Único').slice(0, 10);
-      c.frisa = ['si', 'no', 'indistinto'].indexOf(item.frisa) >= 0 ? item.frisa : '';
+      c.frisa = TELA_LABEL[item.frisa] ? item.frisa : '';
+      c.house = HOUSES.indexOf(item.house) >= 0 ? item.house : '';
     }
     return c;
   }
@@ -374,6 +394,7 @@ function PM_factory() {
       if (n(canonical(PRENDAS, a.prenda)) !== n(canonical(PRENDAS, b.prenda))) return false;
       if (n(a.talle) !== n(b.talle)) return false;
       if (a.frisa && b.frisa && a.frisa !== 'indistinto' && b.frisa !== 'indistinto' && a.frisa !== b.frisa) return false;
+      if (a.house && b.house && a.house !== b.house) return false;
       return true;
     }
     var wb = words(b.detalle);
@@ -385,8 +406,8 @@ function PM_factory() {
       return 'Libro de ' + (item.materia || '?') + ' · ' + (item.grado || '?') + (item.titulo ? ' · "' + item.titulo + '"' : '');
     }
     if (item.tipo === 'uniforme') {
-      var f = item.frisa === 'si' ? ' · con frisa' : item.frisa === 'no' ? ' · sin frisa' : item.frisa === 'indistinto' ? ' · con o sin frisa' : '';
-      return (item.prenda || '?') + ' · talle ' + (item.talle || '?') + f;
+      var f = TELA_LABEL[item.frisa] ? ' · ' + TELA_LABEL[item.frisa] : '';
+      return (item.prenda || '?') + ' · talle ' + (item.talle || '?') + f + (item.house ? ' · ' + item.house : '');
     }
     var d = String(item.detalle || '');
     return d.length > 60 ? d.slice(0, 57) + '…' : d;
@@ -412,7 +433,7 @@ function PM_factory() {
     normalize: normalize, parse: parse, validate: validate, clean: clean,
     compatibles: compatibles, resumen: resumen, toWa: toWa, needsFrisa: needsFrisa,
     normIsbn: normIsbn, fmtIsbn: fmtIsbn, fillFromCatalog: fillFromCatalog,
-    MATERIAS: MATERIAS, PRENDAS: PRENDAS, GRADOS: GRADOS, TALLES: TALLES
+    MATERIAS: MATERIAS, PRENDAS: PRENDAS, GRADOS: GRADOS, TALLES: TALLES, TELAS: TELAS, HOUSES: HOUSES
   };
 }
 

@@ -11,10 +11,12 @@ Corre en **Google Apps Script** y guarda todo en una **Google Sheet**. Costo: $0
 - **Teléfonos**: no aparecen en ningún listado. Solo los devuelve `apiContacto`, que deja registro en `Contactos` y tiene un tope diario (`MAX_CONTACTOS_DIA`).
 - **Publicar**: la persona escribe como en el grupo ("tengo buzo talle 4 sin frisa con una manchita") y el parser (`src/Shared.gs`, regex, sin IA) arma ítems estructurados y avisa qué falta:
   - Libro: grado y materia obligatorios; título opcional, entre comillas.
-  - Uniforme: prenda y talle obligatorios; la frisa también es obligatoria para buzo, pantalón y equipo de gimnasia.
+  - Uniforme: prenda y talle obligatorios (`talle 4`, `t4`, `t.4`, `talla M`).
+    - Tela: con frisa, sin frisa, polar, plush o liviano/verano. Es obligatoria para buzo, pantalón y equipo de gimnasia.
+    - House, opcional: Kerry, Westmeath, Donegal o Longford. Están en `HOUSES` de `src/Shared.gs`.
   - Otro: una descripción.
 
-  También se puede cargar con el formulario. Las materias y prendas nuevas que carga la gente entran al autocompletado y al parser.
+  El texto queda en la caja. Si lo corregís y volvés a tocar "Revisar", los renglones que no cambiaron conservan lo que ya completaste a mano. También se puede cargar con el formulario. Las materias y prendas nuevas que carga la gente entran al autocompletado y al parser.
 - **ISBN y catálogo de la comunidad**: el ISBN es opcional. Se puede escribir en el texto ("tengo 978-950-…"), tipear en el formulario o escanear. La primera persona que publica un ISBN carga título, materia y grado en la pestaña `Libros`; a las siguientes se les completa solo. Si nadie lo cargó todavía, se busca el título en Google Books (gratis, sin clave, con caché de 6 h). En `Libros` gana el primero que carga; para corregir algo, se edita la planilla a mano.
 - **Escáner**: se saca una foto del código de barras (`<input capture>`, que abre la cámara nativa) y se lee con `BarcodeDetector` si el navegador lo trae (Chrome en Android) o con ZXing, que se baja de jsDelivr solo la primera vez que alguien escanea (unos 100 KB). No hay video en vivo porque el iframe de Apps Script no da permiso de cámara. Si la foto sale mal, se tipea el número, que está arriba del código de barras.
 - **Coincidencias**: oferta y búsqueda del mismo tipo con los mismos atributos clave. "Con o sin frisa" matchea con las dos. En libros, si los dos tienen ISBN, matchea por ISBN; si no, por grado y materia.
@@ -49,6 +51,18 @@ La planilla se migra sola: crea las pestañas y columnas que falten. Si la versi
   ```bash
   git tag pasamanos-v1.1 && git push origin pasamanos-v1.1
   ```
+
+## URL corta y sin el cartel de Google
+
+`web/index.html` es una página que muestra la app adentro de un iframe. El workflow `pasamanos-pages` la publica gratis en GitHub Pages: `https://ramiror.github.io/claudicosas/`.
+
+1. En Settings → Pages, elegí Source = **GitHub Actions**.
+2. En Settings → Secrets and variables → Actions → Variables, creá `PASAMANOS_EXEC_URL` con la URL `/exec` del deploy.
+3. Corré el workflow `pasamanos-pages` (Actions → Run workflow).
+
+Si querés algo más corto todavía: un alias gratis en is.gd o tinyurl que apunte a esa URL, o un repo público llamado `pasamanos`, que queda en `ramiror.github.io/pasamanos`.
+
+Que el iframe esconda el cartel de "creado por un usuario de Apps Script" no está garantizado: hay que verificarlo con el deploy real.
 
 ## Desarrollo
 

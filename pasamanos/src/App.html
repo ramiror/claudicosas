@@ -202,8 +202,9 @@
     } else if (it.tipo === 'uniforme') {
       f = '<div class="grid2"><label>Prenda' + inp('prenda', it.prenda, 'list="dl-prendas" placeholder="Buzo"') + '</label>' +
         '<label>Talle' + inp('talle', it.talle, 'list="dl-talles" placeholder="4"') + '</label></div>' +
-        '<label>Frisa' + sel('frisa', it.frisa, [['', PM.needsFrisa(it.prenda) ? 'Elegí…' : '—'], ['si', 'Con frisa'], ['no', 'Sin frisa']]
-          .concat(it.intent === 'busco' ? [['indistinto', 'Me da igual']] : [])) + '</label>';
+        '<div class="grid2"><label>Tela' + sel('frisa', it.frisa, [['', PM.needsFrisa(it.prenda) ? 'Elegí…' : '—']].concat(PM.TELAS)
+          .concat(it.intent === 'busco' ? [['indistinto', 'Me da igual']] : [])) + '</label>' +
+        '<label>House <span class="muted">(si es de uno)</span>' + sel('house', it.house || '', [['', '—']].concat(PM.HOUSES.map(function (h) { return [h, h]; }))) + '</label></div>';
     }
     f += '<label>' + (it.tipo === 'otro' ? '¿Qué es?' : 'Detalle / estado <span class="muted">(opcional)</span>') +
       '<textarea data-k="detalle" rows="2" placeholder="ej: tiene una manchita, muy buen estado">' + esc(it.detalle) + '</textarea></label>';
@@ -266,17 +267,29 @@
       if (!txt.trim()) return toast('Escribí algo primero 🙂');
       var nuevos = PM.parse(txt, { intent: S.pubIntent, materias: S.data.materias, prendas: S.data.prendas, catalogo: S.data.catalogo });
       if (!nuevos.length) return toast('No encontré nada para publicar.');
-      var base = S.items.length;
-      S.items = S.items.concat(nuevos);
-      $('#pub-texto').value = '';
+      // El texto queda en la caja. Si se vuelve a "Revisar", los renglones que no cambiaron
+      // conservan lo que ya completaste a mano; los nuevos se agregan y los borrados se van.
+      var previos = S.items.filter(function (it) { return it._src === 'texto'; });
+      var manuales = S.items.filter(function (it) { return it._src !== 'texto'; });
+      var buscar = [];
+      var deTexto = nuevos.map(function (it) {
+        var k = PM.normalize(it.texto);
+        for (var j = 0; j < previos.length; j++) {
+          if (previos[j] && PM.normalize(previos[j].texto) === k) { var old = previos[j]; previos[j] = null; return old; }
+        }
+        it._src = 'texto';
+        if (it.isbn) buscar.push(it);
+        return it;
+      });
+      S.items = deTexto.concat(manuales);
       renderItems();
-      nuevos.forEach(function (it, j) { if (it.isbn) buscarIsbn(base + j); });
+      buscar.forEach(function (it) { buscarIsbn(S.items.indexOf(it)); });
       var bad = nuevos.filter(function (it) { return !PM.validate(it).ok; }).length;
       toast(bad ? 'Entendí ' + nuevos.length + '. A ' + bad + ' les falta algún dato.' : 'Entendí ' + nuevos.length + '. ¡Revisá y publicá!');
     },
 
     manual: function () {
-      S.items.push({ intent: S.pubIntent, tipo: 'libro', grado: '', materia: '', titulo: '', prenda: '', talle: '', frisa: '', detalle: '', texto: '' });
+      S.items.push({ intent: S.pubIntent, tipo: 'libro', grado: '', materia: '', titulo: '', prenda: '', talle: '', frisa: '', house: '', detalle: '', texto: '' });
       renderItems();
       var last = $('#pub-items .item:last-of-type'); if (last) last.scrollIntoView({ behavior: 'smooth' });
     },
@@ -289,7 +302,7 @@
     publicar: function () {
       busy(true);
       api('apiPublicar', S.token, S.items).then(function (d) {
-        S.items = []; busy(false); toast('¡Publicado!');
+        S.items = []; $('#pub-texto').value = ''; busy(false); toast('¡Publicado!');
         S.view = 'inicio'; setData(d);
       }).catch(function (e) { busy(false); toast(e.message); });
     },
