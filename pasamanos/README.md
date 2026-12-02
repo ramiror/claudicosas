@@ -26,14 +26,14 @@ Corre en **Google Apps Script** y guarda todo en una **Google Sheet**. Costo: $0
 2. Instalá y logueate:
    ```bash
    cd pasamanos
-   npm i
+   npm ci
    npx clasp login
-   npx clasp create --type webapp --title Pasamanos --rootDir src
+   npx clasp create-script --type webapp --title Pasamanos --rootDir src
    ```
    El último comando genera `.clasp.json`.
 3. Subí el código: `npm run push`.
-4. En el editor (`npx clasp open`), ejecutá `setup()` y aceptá los permisos. En el log aparecen la URL de la planilla y el código de la comunidad.
-5. Primer deploy: `npx clasp deploy -d v1` y anotá el **deploymentId**. La URL pública es `https://script.google.com/macros/s/<deploymentId>/exec`.
+4. En el editor (`npx clasp open-script`), ejecutá `setup()` y aceptá los permisos. En el log aparecen la URL de la planilla y el código de la comunidad.
+5. Primer deploy: `npx clasp create-deployment -d v1` y anotá el **deploymentId**. La URL pública es `https://script.google.com/macros/s/<deploymentId>/exec`.
 
 ### Actualizar una instalación existente
 

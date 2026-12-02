@@ -7,9 +7,15 @@
     "preview": "node tools/preview.js",
     "login": "clasp login",
     "push": "npm test && clasp push -f",
-    "deploy": "npm test && clasp push -f && clasp deploy -i \"$DEPLOYMENT_ID\" -d \"$(git describe --tags --always)\""
+    "deploy": "npm test && clasp push -f && clasp update-deployment \"$DEPLOYMENT_ID\" -d \"$(git describe --tags --always)\""
   },
   "devDependencies": {
-    "@google/clasp": "2.4.2"
+    "@google/clasp": "3.4.1"
+  },
+  "//overrides": "Fuerza versiones parcheadas de dependencias de clasp (npm audit). zod solo lo usa `clasp mcp`.",
+  "overrides": {
+    "zod": "4.6.7",
+    "glob": "14.0.6",
+    "minimatch": "11.0.8"
   }
 }

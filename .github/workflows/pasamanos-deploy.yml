@@ -19,8 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - run: npm ci
       - run: npm test
-      - run: npm i -g @google/clasp@2.4.2
       - name: Credenciales clasp
         env:
           CLASPRC: ${{ secrets.CLASPRC_JSON }}
@@ -28,5 +28,5 @@ jobs:
         run: |
           printf '%s' "$CLASPRC" > ~/.clasprc.json
           printf '{"scriptId":"%s","rootDir":"src"}' "$SCRIPT_ID" > .clasp.json
-      - run: clasp push -f
-      - run: clasp deploy -i "${{ vars.DEPLOYMENT_ID }}" -d "${GITHUB_REF_NAME}"
+      - run: npx clasp push -f
+      - run: npx clasp update-deployment "${{ vars.DEPLOYMENT_ID }}" -d "${GITHUB_REF_NAME}"
