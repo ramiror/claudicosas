@@ -39,6 +39,7 @@
   };
   Sheet.prototype.getLastRow = function () { return this.data.length; };
   Sheet.prototype.appendRow = function (row) { this.data.push(row.slice()); return this; };
+  Sheet.prototype.deleteRow = function (r) { this.data.splice(r - 1, 1); return this; };
   Sheet.prototype.setFrozenRows = function () {};
 
   function Book(name) { this.id = 'ss' + Object.keys(books).length; this.sheets = [new Sheet('Hoja 1')]; books[this.id] = this; }

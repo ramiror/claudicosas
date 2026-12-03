@@ -95,8 +95,13 @@
 
   function mine() { return S.data.posts.filter(function (p) { return p.mine; }); }
 
+  function oculto(p) {
+    var o = S.data.ocultos || { posts: [], personas: [] };
+    return o.posts.indexOf(p.id) >= 0 || o.personas.some(function (x) { return x.id === p.autorId; });
+  }
+
   function matches() {
-    var others = S.data.posts.filter(function (p) { return !p.mine; });
+    var others = S.data.posts.filter(function (p) { return !p.mine && !oculto(p); });
     return mine().map(function (p) {
       return { post: p, others: others.filter(function (o) { return PM.compatibles(p, o); }) };
     });
@@ -108,8 +113,15 @@
     opts = opts || {};
     var det = p.detalle && PM.normalize(p.detalle) !== PM.normalize(PM.resumen(p)) ? '<div class="det">' + esc(p.detalle) + '</div>' : '';
     if (p.isbn) det += '<div class="det small">ISBN ' + esc(PM.fmtIsbn(p.isbn)) + '</div>';
-    var right = opts.contact ? '<button class="btn sm primary" data-action="contactar" data-id="' + esc(p.id) + '">Contactar</button>'
-      : opts.cerrar ? '<button class="btn sm" data-action="cerrar" data-id="' + esc(p.id) + '">Ya está ✔</button>' : '';
+    var id = esc(p.id), right = '';
+    if (opts.contact) {
+      right = '<div class="acts"><button class="btn sm primary" data-action="contactar" data-id="' + id + '">Contactar</button>' +
+        '<button class="linkbtn small" data-action="ocultar" data-id="' + id + '">Ocultar</button></div>';
+    } else if (opts.cerrar) {
+      right = '<button class="btn sm" data-action="cerrar" data-id="' + id + '">' + (p.intent === 'ofrezco' ? 'Entregado' : 'Conseguido') + ' ✔</button>';
+    } else if (opts.mostrar) {
+      right = '<button class="btn sm" data-action="mostrar" data-tipo="post" data-ref="' + id + '">Mostrar</button>';
+    }
     return '<div class="post"><div class="body">' +
       '<div>' + tag(p) + (opts.autor ? '<b>' + esc(p.autor) + '</b> · ' : '') + '<span class="muted small">' + hace(p.creado) + '</span></div>' +
       '<div class="what">' + esc(PM.resumen(p)) + '</div>' + det + '</div>' + right + '</div>';
@@ -128,7 +140,7 @@
     if (con.length) {
       html += '<h3>Gente que tiene lo que buscás o busca lo que tenés</h3>';
       html += con.map(function (x) {
-        return '<div class="card match"><div class="muted small">Tu publicación</div>' + postRow(x.post) +
+        return '<div class="card match"><div class="muted small">Tu publicación</div>' + postRow(x.post, { cerrar: true }) +
           '<div class="others">' + x.others.map(function (o) { return postRow(o, { contact: true, autor: true }); }).join('') + '</div></div>';
       }).join('');
     } else {
@@ -138,12 +150,18 @@
       html += '<h3>Todavía sin coincidencias</h3><div class="card">' +
         sin.map(function (x) { return postRow(x.post); }).join('<hr style="border:0;border-top:1px solid var(--line)">') + '</div>';
     }
+    var nOcultas = mine().reduce(function (a, p) {
+      return a + S.data.posts.filter(function (o) { return !o.mine && oculto(o) && PM.compatibles(p, o); }).length;
+    }, 0);
+    if (nOcultas) html += '<p class="center muted small">' + nOcultas + (nOcultas === 1 ? ' coincidencia oculta' : ' coincidencias ocultas') +
+      ' · <button class="linkbtn small" data-goto="mias">ver</button></p>';
     el.innerHTML = html;
   }
 
   function renderExplorar() {
     var q = PM.normalize(S.exQ).split(' ').filter(Boolean);
     var list = S.data.posts.filter(function (p) {
+      if (!p.mine && oculto(p)) return false;
       if (S.exIntent && p.intent !== S.exIntent) return false;
       if (S.exTipo && p.tipo !== S.exTipo) return false;
       if (!q.length) return true;
@@ -157,10 +175,22 @@
 
   function renderMias() {
     var l = mine();
+    var o = S.data.ocultos || { posts: [], personas: [] };
+    var postsOcultos = S.data.posts.filter(function (p) { return !p.mine && o.posts.indexOf(p.id) >= 0; });
+    var ocultosHtml = '';
+    if (o.personas.length || postsOcultos.length) {
+      ocultosHtml = '<h3>Lo que ocultaste</h3><div class="card">' +
+        o.personas.map(function (x) {
+          return '<div class="post"><div class="body"><div class="what">Todo lo de ' + esc(x.autor) + '</div></div>' +
+            '<button class="btn sm" data-action="mostrar" data-tipo="persona" data-ref="' + esc(x.id) + '">Mostrar</button></div>';
+        }).concat(postsOcultos.map(function (p) { return postRow(p, { mostrar: true, autor: true }); }))
+          .join('<hr style="border:0;border-top:1px solid var(--line)">') + '</div>';
+    }
     $('#mias-list').innerHTML = (l.length
       ? '<h3>Tus publicaciones activas</h3>' + l.map(function (p) { return '<div class="card">' + postRow(p, { cerrar: true }) + '</div>'; }).join('')
       : '<div class="empty">No tenés publicaciones activas.</div>') +
-      '<p class="center muted small">Cuando ya lo vendiste, regalaste o conseguiste, tocá "Ya está" así no te escriben de más.</p>' +
+      '<p class="center muted small">Cuando lo entregaste o lo conseguiste, marcalo así no te escriben de más.</p>' +
+      ocultosHtml +
       '<p class="center"><button class="linkbtn" data-action="salir">Salir de este teléfono</button></p>';
   }
 
@@ -308,9 +338,11 @@
     },
 
     cerrar: function (el) {
-      if (!confirm('¿Lo sacamos de la lista?')) return;
+      var p = S.data.posts.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!p) return;
+      var que = p.intent === 'ofrezco' ? 'entregado' : 'conseguido';
+      if (!confirm('¿Lo marcamos como ' + que + '? Deja de aparecerle a los demás.')) return;
       busy(true);
-      api('apiCerrar', S.token, el.dataset.id).then(function (d) { busy(false); toast('Listo, sacado.'); setData(d); })
+      api('apiCerrar', S.token, p.id).then(function (d) { busy(false); toast('¡Bien! Marcado como ' + que + '.'); setData(d); })
         .catch(function (e) { busy(false); toast(e.message); });
     },
 
@@ -337,6 +369,23 @@
     },
 
     cerrarModal: closeModal,
+
+    ocultar: function (el) {
+      var p = S.data.posts.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!p) return;
+      modal('<h2>Ocultar</h2><p>' + tag(p) + esc(PM.resumen(p)) + ' · ' + esc(p.autor) + '</p>' +
+        '<p class="muted small">Solo deja de aparecerte a vos. Lo podés volver a ver en "Lo mío".</p>' +
+        '<button class="btn big" data-action="ocultarConf" data-tipo="post" data-ref="' + esc(p.id) + '">Solo esta publicación</button>' +
+        '<button class="btn big" data-action="ocultarConf" data-tipo="persona" data-ref="' + esc(p.autorId) + '" data-autor="' + esc(p.autor) + '">Todo lo de ' + esc(p.autor) + '</button>' +
+        '<button class="btn big linkish" data-action="cerrarModal">Cancelar</button>');
+    },
+
+    ocultarConf: function (el) {
+      cambiarOculto(true, el.dataset.tipo, el.dataset.ref, el.dataset.autor);
+      closeModal();
+      toast('Oculto. Lo podés volver a ver en "Lo mío".');
+    },
+
+    mostrar: function (el) { cambiarOculto(false, el.dataset.tipo, el.dataset.ref); toast('Listo, se ve de nuevo.'); },
 
     escanear: function () {
       pedirFoto(function (isbn) {
@@ -395,6 +444,23 @@
       });
     };
     input.click();
+  }
+
+  // Optimista: se aplica ya en pantalla y se guarda en segundo plano (Apps Script tarda 1-2 s).
+  function cambiarOculto(ocultar, tipo, ref, autor) {
+    var o = S.data.ocultos = S.data.ocultos || { posts: [], personas: [] };
+    var antes = JSON.stringify(o);
+    if (tipo === 'post') {
+      o.posts = o.posts.filter(function (x) { return x !== ref; });
+      if (ocultar) o.posts.push(ref);
+    } else {
+      o.personas = o.personas.filter(function (x) { return x.id !== ref; });
+      if (ocultar) o.personas.push({ id: ref, autor: autor || '' });
+    }
+    render();
+    api(ocultar ? 'apiOcultar' : 'apiMostrar', S.token, tipo, ref).catch(function (e) {
+      S.data.ocultos = JSON.parse(antes); render(); toast('No se pudo guardar: ' + e.message);
+    });
   }
 
   function modal(html) { $('#modal-box').innerHTML = html; $('#modal').classList.remove('hidden'); }

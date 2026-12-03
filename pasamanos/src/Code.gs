@@ -12,7 +12,9 @@ var COLS = {
     'detalle', 'texto', 'estado', 'creado', 'actualizado', 'isbn', 'house'],
   Contactos: ['fecha', 'usuarioId', 'publicacionId', 'duenoId'],
   // Catálogo que arma la comunidad: el primero que publica un ISBN lo "enseña". Editable a mano.
-  Libros: ['isbn', 'titulo', 'materia', 'grado', 'fuente', 'creado', 'actualizado']
+  Libros: ['isbn', 'titulo', 'materia', 'grado', 'fuente', 'creado', 'actualizado'],
+  // Lo que cada persona escondió de su vista: una publicación ('post') o todo lo de alguien ('persona').
+  Ocultos: ['usuarioId', 'tipo', 'ref', 'fecha']
 };
 
 var DEFAULTS = [
@@ -84,7 +86,7 @@ function ss_() {
   return SpreadsheetApp.openById(id);
 }
 
-var SCHEMA = 'v3'; // subirlo cuando cambian COLS: la planilla se migra sola
+var SCHEMA = 'v4'; // subirlo cuando cambian COLS: la planilla se migra sola
 var schemaOk_ = false;
 
 function sheet_(name) {
@@ -213,7 +215,7 @@ function apiDatos(token) {
   var out = {
     nombre: cfg.NOMBRE || 'Pasamanos',
     me: { nombre: me.nombre, aprobado: me.aprobado === 'si' },
-    posts: [], materias: [], prendas: [], catalogo: {}
+    posts: [], materias: [], prendas: [], catalogo: {}, ocultos: { posts: [], personas: [] }
   };
   if (!out.me.aprobado) return out;
 
@@ -232,7 +234,7 @@ function apiDatos(token) {
     if (p.materia) mats[p.materia] = 1;
     if (p.prenda) prs[p.prenda] = 1;
     out.posts.push({
-      id: p.id, mine: p.usuarioId === me.id, autor: displayName_(owner.nombre), isbn: String(p.isbn || ''),
+      id: p.id, mine: p.usuarioId === me.id, autor: displayName_(owner.nombre), autorId: p.usuarioId, isbn: String(p.isbn || ''),
       intent: p.intent, tipo: p.tipo, grado: String(p.grado), materia: String(p.materia), titulo: String(p.titulo),
       prenda: String(p.prenda), talle: String(p.talle), frisa: String(p.frisa), house: String(p.house || ''), detalle: String(p.detalle),
       creado: creado.toISOString()
@@ -240,6 +242,11 @@ function apiDatos(token) {
   });
   out.materias = Object.keys(mats).sort();
   out.catalogo = catalogo_();
+  rows_('Ocultos').forEach(function (o) {
+    if (o.usuarioId !== me.id) return;
+    if (o.tipo === 'post') out.ocultos.posts.push(String(o.ref));
+    else if (o.tipo === 'persona' && users[o.ref]) out.ocultos.personas.push({ id: String(o.ref), autor: displayName_(users[o.ref].nombre) });
+  });
   out.prendas = Object.keys(prs).sort();
   return out;
 }
@@ -262,6 +269,29 @@ function apiPublicar(token, items) {
     aprenderLibros_(nuevos, now);
   });
   return apiDatos(token);
+}
+
+/** Esconder de MI vista una publicación o todo lo de una persona. Idempotente. */
+function apiOcultar(token, tipo, ref) {
+  var me = auth_(token);
+  if (tipo !== 'post' && tipo !== 'persona') throw new Error('Tipo inválido.');
+  ref = String(ref || '').slice(0, 40);
+  withLock_(function () {
+    var ya = rows_('Ocultos').some(function (o) { return o.usuarioId === me.id && o.tipo === tipo && o.ref === ref; });
+    if (!ya) append_('Ocultos', [{ usuarioId: me.id, tipo: tipo, ref: ref, fecha: new Date().toISOString() }]);
+  });
+  return { ok: true };
+}
+
+/** Volver a mostrar. */
+function apiMostrar(token, tipo, ref) {
+  var me = auth_(token);
+  withLock_(function () {
+    var sh = sheet_('Ocultos');
+    rows_('Ocultos').filter(function (o) { return o.usuarioId === me.id && o.tipo === tipo && o.ref === String(ref); })
+      .reverse().forEach(function (o) { sh.deleteRow(o._row); });
+  });
+  return { ok: true };
 }
 
 function apiCerrar(token, postId) {

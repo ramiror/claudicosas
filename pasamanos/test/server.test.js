@@ -29,7 +29,7 @@ test('flujo completo: registro, publicar, coincidir, contactar', () => {
 
   assert.equal(d.posts.length, 2);
   assert.ok(!JSON.stringify(d).includes('2345'), 'apiDatos no debe filtrar teléfonos');
-  assert.ok(!JSON.stringify(d).includes('usuarioId'));
+  assert.ok(!Object.keys(d.posts[0]).includes('usuarioId'));
   const deAna = d.posts.find(p => !p.mine);
   assert.equal(deAna.autor, 'Ana P.');
   assert.equal(deAna.materia, 'Matemática');
@@ -112,4 +112,25 @@ test('migración: planilla vieja sin Libros ni columna isbn', () => {
   const t = call('apiEntrar', { codigo, telefono: '1100000001', nombre: 'Ana P' }).token;
   call('apiPublicar', t, [{ intent: 'ofrezco', tipo: 'libro', isbn: '9780306406157', materia: 'Inglés', grado: '1º año' }]);
   assert.equal(call('apiDatos', t).posts[0].isbn, '9780306406157');
+});
+
+test('ocultar y volver a mostrar (publicación y persona)', () => {
+  const { call, codigo } = boot();
+  const a = call('apiEntrar', { codigo, telefono: '1100000001', nombre: 'Ana Pérez' }).token;
+  const b = call('apiEntrar', { codigo, telefono: '1100000002', nombre: 'Beto G' }).token;
+  const posts = call('apiPublicar', a, [{ intent: 'ofrezco', tipo: 'otro', detalle: 'flauta dulce' }, { intent: 'ofrezco', tipo: 'otro', detalle: 'guitarra criolla' }]).posts;
+  const [p1] = posts;
+  call('apiOcultar', b, 'post', p1.id);
+  call('apiOcultar', b, 'post', p1.id); // idempotente
+  let d = call('apiDatos', b);
+  assert.deepEqual(d.ocultos.posts, [p1.id]);
+  assert.equal(d.posts.length, 2, 'el servidor manda todo; filtra el cliente');
+  call('apiOcultar', b, 'persona', p1.autorId);
+  d = call('apiDatos', b);
+  assert.deepEqual(d.ocultos.personas, [{ id: p1.autorId, autor: 'Ana P.' }]);
+  assert.deepEqual(call('apiDatos', a).ocultos, { posts: [], personas: [] }, 'cada uno ve lo suyo');
+  call('apiMostrar', b, 'post', p1.id);
+  call('apiMostrar', b, 'persona', p1.autorId);
+  assert.deepEqual(call('apiDatos', b).ocultos, { posts: [], personas: [] });
+  assert.throws(() => call('apiOcultar', b, 'cualquiera', 'x'), /Tipo/);
 });

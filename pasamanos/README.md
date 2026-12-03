@@ -20,7 +20,8 @@ Corre en **Google Apps Script** y guarda todo en una **Google Sheet**. Costo: $0
 - **ISBN y catálogo de la comunidad**: el ISBN es opcional. Se puede escribir en el texto ("tengo 978-950-…"), tipear en el formulario o escanear. La primera persona que publica un ISBN carga título, materia y grado en la pestaña `Libros`; a las siguientes se les completa solo. Si nadie lo cargó todavía, se busca el título en Google Books (gratis, sin clave, con caché de 6 h). En `Libros` gana el primero que carga; para corregir algo, se edita la planilla a mano.
 - **Escáner**: se saca una foto del código de barras (`<input capture>`, que abre la cámara nativa) y se lee con `BarcodeDetector` si el navegador lo trae (Chrome en Android) o con ZXing, que se baja de jsDelivr solo la primera vez que alguien escanea (unos 100 KB). No hay video en vivo porque el iframe de Apps Script no da permiso de cámara. Si la foto sale mal, se tipea el número, que está arriba del código de barras.
 - **Coincidencias**: oferta y búsqueda del mismo tipo con los mismos atributos clave. "Con o sin frisa" matchea con las dos. En libros, si los dos tienen ISBN, matchea por ISBN; si no, por grado y materia.
-- Las publicaciones vencen solas (`DIAS_VENCIMIENTO`) o con el botón "Ya está".
+- Las publicaciones vencen solas (`DIAS_VENCIMIENTO`) o con el botón "Entregado" o "Conseguido", según si lo ofrecías o lo buscabas.
+- **Ocultar**: si una coincidencia no te sirve, la ocultás (solo esa publicación o todo lo de esa persona). Es solo para tu vista, se guarda en la pestaña `Ocultos` y se deshace desde "Lo mío".
 
 ## Instalación (una vez)
 
