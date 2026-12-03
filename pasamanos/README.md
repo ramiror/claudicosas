@@ -10,7 +10,7 @@ Corre en **Google Apps Script** y guarda todo en una **Google Sheet**. Costo: $0
 - **Comunidad cerrada, sin burocracia**: el código se pasa por Handing o por el grupo. Si se filtra, lo cambiás en la planilla, y la gente que ya entró sigue adentro. Si necesitás aprobación manual, poné `REQUIERE_APROBACION = si` y tildá `aprobado = si` en `Usuarios`. Con `bloqueado` sacás a alguien.
 - **Teléfonos**: no aparecen en ningún listado. Solo los devuelve `apiContacto`, que deja registro en `Contactos` y tiene un tope diario (`MAX_CONTACTOS_DIA`).
 - **Publicar**: la persona escribe como en el grupo ("tengo buzo talle 4 sin frisa con una manchita") y el parser (`src/Shared.gs`, regex, sin IA) arma ítems estructurados y avisa qué falta:
-  - Libro: grado y materia obligatorios; título opcional, entre comillas.
+  - Libro: grado, y título o materia (alcanza con uno de los dos). El título puede ir entre comillas; si no hay materia, lo que sobra del texto se toma como título.
   - Uniforme: prenda y talle obligatorios (`talle 4`, `t4`, `t.4`, `talla M`).
     - Tela: con frisa, sin frisa, polar, plush o liviano/verano. Es obligatoria para buzo, pantalón y equipo de gimnasia.
     - House, opcional: Kerry, Westmeath, Donegal o Longford. Están en `HOUSES` de `src/Shared.gs`.
@@ -19,7 +19,8 @@ Corre en **Google Apps Script** y guarda todo en una **Google Sheet**. Costo: $0
   El texto queda en la caja. Si lo corregís y volvés a tocar "Revisar", los renglones que no cambiaron conservan lo que ya completaste a mano. También se puede cargar con el formulario. Las materias y prendas nuevas que carga la gente entran al autocompletado y al parser.
 - **ISBN y catálogo de la comunidad**: el ISBN es opcional. Se puede escribir en el texto ("tengo 978-950-…"), tipear en el formulario o escanear. La primera persona que publica un ISBN carga título, materia y grado en la pestaña `Libros`; a las siguientes se les completa solo. Si nadie lo cargó todavía, se busca el título en Google Books (gratis, sin clave, con caché de 6 h). En `Libros` gana el primero que carga; para corregir algo, se edita la planilla a mano.
 - **Escáner**: se saca una foto del código de barras (`<input capture>`, que abre la cámara nativa) y se lee con `BarcodeDetector` si el navegador lo trae (Chrome en Android) o con ZXing, que se baja de jsDelivr solo la primera vez que alguien escanea (unos 100 KB). No hay video en vivo porque el iframe de Apps Script no da permiso de cámara. Si la foto sale mal, se tipea el número, que está arriba del código de barras.
-- **Coincidencias**: oferta y búsqueda del mismo tipo con los mismos atributos clave. "Con o sin frisa" matchea con las dos. En libros, si los dos tienen ISBN, matchea por ISBN; si no, por grado y materia.
+- **Fotos (opcional, una por ítem)**: el celular la achica (~150 KB la grande, ~15 KB la miniatura) y se guarda en tu Google Drive, en la carpeta `Pasamanos - fotos`, **privada**. Solo la sirve la app a gente logueada (`apiFotos`), nunca hay un link público. Tope diario configurable en `MAX_FOTOS_DIA`.
+- **Coincidencias**: oferta y búsqueda del mismo tipo con los mismos atributos clave. "Con o sin frisa" matchea con las dos. En libros, si los dos tienen ISBN, matchea por ISBN; si no, por grado y además por título (si los dos tienen) o por materia (la escrita o la que se deduce del título).
 - Las publicaciones vencen solas (`DIAS_VENCIMIENTO`) o con el botón "Entregado" o "Conseguido", según si lo ofrecías o lo buscabas.
 - **Ocultar**: si una coincidencia no te sirve, la ocultás (solo esa publicación o todo lo de esa persona). Es solo para tu vista, se guarda en la pestaña `Ocultos` y se deshace desde "Lo mío".
 
@@ -40,7 +41,7 @@ Corre en **Google Apps Script** y guarda todo en una **Google Sheet**. Costo: $0
 
 ### Actualizar una instalación existente
 
-La planilla se migra sola: crea las pestañas y columnas que falten. Si la versión nueva usa un permiso nuevo (la v1.1 agrega `UrlFetchApp` para Google Books), abrí el editor y corré cualquier función, por ejemplo `setup`, para aceptarlo. Si no, la app falla hasta que lo aceptes.
+La planilla se migra sola: crea las pestañas y columnas que falten. Si la versión nueva usa un permiso nuevo (Google Books usa `UrlFetchApp`; las fotos, `DriveApp`), abrí el editor y corré cualquier función, por ejemplo `setup`, para aceptarlo. Si no, la app falla hasta que lo aceptes.
 
 ## Releases sin copiar y pegar
 

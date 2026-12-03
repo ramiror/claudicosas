@@ -179,3 +179,17 @@ test('houses', () => {
   assert.ok(PM.compatibles(C('tengo remera t10'), C('busco remera longford t10')), 'sin house no descarta');
   assert.equal(PM.clean({ intent: 'busco', tipo: 'uniforme', prenda: 'Remera', talle: '4', house: 'Hogwarts' }).house, '');
 });
+
+test('libro solo con título (sin materia)', () => {
+  const [i] = PM.parse('tengo libro Huellas 5 de 5to grado, forrado');
+  assert.equal(i.titulo, 'Huellas 5'); assert.equal(i.materia, ''); assert.equal(i.detalle, 'Forrado');
+  assert.ok(PM.validate(i).ok);
+  assert.equal(PM.resumen(PM.clean(i)), 'Libro "Huellas 5" · 5º grado');
+  assert.deepEqual(PM.validate({ intent: 'busco', tipo: 'libro', grado: '5º grado' }).errors, ['Falta el título (o la materia)']);
+  const C = s => PM.clean(PM.parse(s)[0]);
+  assert.ok(PM.compatibles(C('tengo libro "Huellas 5" de 5to'), C('busco libro huellas de 5to grado')));
+  assert.ok(!PM.compatibles(C('tengo libro "Huellas 5" de 5to'), C('busco libro "Mundo Mágico" de 5to')));
+  assert.ok(!PM.compatibles(C('tengo libro "Huellas 5" de 5to'), C('busco libro "Huellas 6" de 6to')), 'otro grado');
+  // título con materia adentro matchea con quien puso solo la materia
+  assert.ok(PM.compatibles(C('tengo libro "Matemática en acción" de 4to'), C('busco libro de mate de 4to')));
+});

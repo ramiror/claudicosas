@@ -201,7 +201,8 @@ function PM_factory() {
     });
     var out = '';
     for (i = 0; i < raw.length; i++) out += kill[i] ? ' ' : raw.charAt(i);
-    out = out.replace(/[º°ª]/g, ' ').replace(/\s+([,.;:])/g, '$1').replace(/\s+/g, ' ');
+    out = out.replace(/[º°ª]/g, ' ').replace(/\s+([,.;:])/g, '$1').replace(/\s+/g, ' ')
+      .replace(/\s+(?:de|del|el|la|un|una|y|e|para|en|con)(?=[,;.])/gi, ''); // "Huellas 5 de, forrado" -> "Huellas 5, forrado"
     var prev;
     do {
       prev = out;
@@ -295,6 +296,13 @@ function PM_factory() {
     }
     if (q && item.tipo !== 'libro') raw = ex.rest; // en uniformes/otros las comillas son parte del detalle
     item.detalle = leftover(raw, strip);
+    // Libro sin materia ni comillas: lo que sobra es el título ("tengo Huellas 5 de 5to, forrado").
+    if (item.tipo === 'libro' && !item.titulo && !item.materia && !item.isbn && item.detalle) {
+      var partes = item.detalle.split(/\s*[,;]\s*/);
+      item.titulo = partes.shift().slice(0, 80);
+      var resto = partes.join(', ');
+      item.detalle = resto.charAt(0).toUpperCase() + resto.slice(1);
+    }
     return item;
   }
 
@@ -341,7 +349,7 @@ function PM_factory() {
     if (item.tipo === 'libro') {
       if (item.isbn && !normIsbn(item.isbn)) errors.push('El ISBN no es válido: revisá los números');
       if (!item.grado) errors.push('Falta el grado');
-      if (!item.materia) errors.push('Falta la materia');
+      if (!String(item.materia || '').trim() && !String(item.titulo || '').trim()) errors.push('Falta el título (o la materia)');
     } else if (item.tipo === 'uniforme') {
       if (!item.prenda) errors.push('Falta qué prenda es');
       if (!item.talle) errors.push('Falta el talle');
@@ -362,7 +370,8 @@ function PM_factory() {
     var c = {
       intent: item.intent, tipo: item.tipo, isbn: '',
       grado: '', materia: '', titulo: '', prenda: '', talle: '', frisa: '', house: '',
-      detalle: String(item.detalle || '').trim().slice(0, 300)
+      detalle: String(item.detalle || '').trim().slice(0, 300),
+      foto: /^[a-f0-9]{12}$/.test(String(item.foto || '')) ? String(item.foto) : ''
     };
     if (item.tipo === 'libro') {
       c.isbn = normIsbn(item.isbn);
@@ -388,7 +397,11 @@ function PM_factory() {
       // Con ISBN de los dos lados manda el ISBN (misma materia y grado puede ser otra editorial).
       var ia = normIsbn(a.isbn), ib = normIsbn(b.isbn);
       if (ia && ib) return ia === ib;
-      return n(a.grado) === n(b.grado) && n(canonical(MATERIAS, a.materia)) === n(canonical(MATERIAS, b.materia));
+      if (n(a.grado) !== n(b.grado)) return false;
+      var wa = palabrasTitulo(a.titulo), wb = palabrasTitulo(b.titulo);
+      if (wa.length && wb.length) return contenidas(wa, wb) || contenidas(wb, wa);
+      var ma = materiaDe(a), mb = materiaDe(b);
+      return !!ma && n(ma) === n(mb);
     }
     if (a.tipo === 'uniforme') {
       if (n(canonical(PRENDAS, a.prenda)) !== n(canonical(PRENDAS, b.prenda))) return false;
@@ -401,9 +414,21 @@ function PM_factory() {
     return words(a.detalle).filter(function (w) { return wb.indexOf(w) >= 0; }).length >= 2;
   }
 
+  var IDX_MATERIAS = null;
+  // Materia explícita, o la que se deduce del título ("Matemática en acción 4" -> Matemática).
+  function materiaDe(it) {
+    if (String(it.materia || '').trim()) return canonical(MATERIAS, it.materia);
+    IDX_MATERIAS = IDX_MATERIAS || buildIndex(MATERIAS);
+    var f = findIn(IDX_MATERIAS, normalize(it.titulo));
+    return f ? f[1] : '';
+  }
+  function palabrasTitulo(t) { return words(t).filter(function (w) { return !/^\d+$/.test(w); }); }
+  function contenidas(a, b) { return a.every(function (w) { return b.indexOf(w) >= 0; }); }
+
   function resumen(item) {
     if (item.tipo === 'libro') {
-      return 'Libro de ' + (item.materia || '?') + ' · ' + (item.grado || '?') + (item.titulo ? ' · "' + item.titulo + '"' : '');
+      var cab = item.materia ? 'Libro de ' + item.materia + (item.titulo ? ' · "' + item.titulo + '"' : '') : 'Libro "' + (item.titulo || '?') + '"';
+      return cab + ' · ' + (item.grado || '?');
     }
     if (item.tipo === 'uniforme') {
       var f = TELA_LABEL[item.frisa] ? ' · ' + TELA_LABEL[item.frisa] : '';

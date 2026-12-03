@@ -9,12 +9,14 @@ var COLS = {
   Config: ['clave', 'valor', 'nota'],
   Usuarios: ['id', 'token', 'nombre', 'telefono', 'aprobado', 'creado', 'ultimoAcceso'],
   Publicaciones: ['id', 'usuarioId', 'intent', 'tipo', 'grado', 'materia', 'titulo', 'prenda', 'talle', 'frisa',
-    'detalle', 'texto', 'estado', 'creado', 'actualizado', 'isbn', 'house'],
+    'detalle', 'texto', 'estado', 'creado', 'actualizado', 'isbn', 'house', 'foto'],
   Contactos: ['fecha', 'usuarioId', 'publicacionId', 'duenoId'],
   // Catálogo que arma la comunidad: el primero que publica un ISBN lo "enseña". Editable a mano.
   Libros: ['isbn', 'titulo', 'materia', 'grado', 'fuente', 'creado', 'actualizado'],
   // Lo que cada persona escondió de su vista: una publicación ('post') o todo lo de alguien ('persona').
-  Ocultos: ['usuarioId', 'tipo', 'ref', 'fecha']
+  Ocultos: ['usuarioId', 'tipo', 'ref', 'fecha'],
+  // Fotos en el Drive del dueño de la app, PRIVADAS: solo las sirve apiFotos a gente logueada.
+  Fotos: ['id', 'usuarioId', 'full', 'thumb', 'creado']
 };
 
 var DEFAULTS = [
@@ -22,6 +24,7 @@ var DEFAULTS = [
   ['CODIGO', '', 'Código de la comunidad. Cambialo cuando quieras (los ya registrados siguen adentro)'],
   ['REQUIERE_APROBACION', 'no', 'si = cada registro nuevo espera que pongas "si" en Usuarios.aprobado'],
   ['MAX_CONTACTOS_DIA', '40', 'Cuántos teléfonos puede pedir una persona por día'],
+  ['MAX_FOTOS_DIA', '60', 'Cuántas fotos puede subir una persona por día'],
   ['DIAS_VENCIMIENTO', '200', 'Las publicaciones más viejas que esto se ocultan solas']
 ];
 
@@ -86,7 +89,7 @@ function ss_() {
   return SpreadsheetApp.openById(id);
 }
 
-var SCHEMA = 'v4'; // subirlo cuando cambian COLS: la planilla se migra sola
+var SCHEMA = 'v5'; // subirlo cuando cambian COLS: la planilla se migra sola
 var schemaOk_ = false;
 
 function sheet_(name) {
@@ -236,7 +239,7 @@ function apiDatos(token) {
     out.posts.push({
       id: p.id, mine: p.usuarioId === me.id, autor: displayName_(owner.nombre), autorId: p.usuarioId, isbn: String(p.isbn || ''),
       intent: p.intent, tipo: p.tipo, grado: String(p.grado), materia: String(p.materia), titulo: String(p.titulo),
-      prenda: String(p.prenda), talle: String(p.talle), frisa: String(p.frisa), house: String(p.house || ''), detalle: String(p.detalle),
+      prenda: String(p.prenda), talle: String(p.talle), frisa: String(p.frisa), house: String(p.house || ''), foto: String(p.foto || ''), detalle: String(p.detalle),
       creado: creado.toISOString()
     });
   });
@@ -260,6 +263,7 @@ function apiPublicar(token, items) {
     var c = PM.clean(raw || {});
     var v = PM.validate(c);
     if (!v.ok) throw new Error('Ítem ' + (i + 1) + ': ' + v.errors.join(', '));
+    if (c.foto && !fotoDe_(c.foto, me.id)) c.foto = '';
     c.id = uid_(); c.usuarioId = me.id; c.texto = String(raw.texto || '').slice(0, 500);
     c.estado = 'activa'; c.creado = now; c.actualizado = now;
     return c;
@@ -269,6 +273,71 @@ function apiPublicar(token, items) {
     aprenderLibros_(nuevos, now);
   });
   return apiDatos(token);
+}
+
+// ---------------------------------------------------------------- fotos
+
+function fotosFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('FOTOS_FOLDER_ID');
+  if (id) return DriveApp.getFolderById(id);
+  var f = DriveApp.createFolder('Pasamanos - fotos');
+  props.setProperty('FOTOS_FOLDER_ID', f.getId());
+  return f;
+}
+
+function fotoDe_(id, usuarioId) {
+  return rows_('Fotos').some(function (f) { return f.id === id && f.usuarioId === usuarioId; });
+}
+
+// "data:image/jpeg;base64,..." -> bytes, validando tipo y tamaño (la achica el celular antes de mandar).
+function jpeg_(dataUrl, max) {
+  var m = /^data:image\/jpeg;base64,([A-Za-z0-9+\/=]+)$/.exec(String(dataUrl || ''));
+  if (!m) throw new Error('La foto no tiene un formato válido.');
+  var b = Utilities.base64Decode(m[1]);
+  if (b.length > max) throw new Error('La foto es muy pesada.');
+  if ((b[0] & 0xff) !== 0xff || (b[1] & 0xff) !== 0xd8) throw new Error('La foto no es un JPEG.');
+  return b;
+}
+
+/** Sube una foto (grande + miniatura) y devuelve su id. Se asocia al ítem al publicar. */
+function apiSubirFoto(token, foto) {
+  var me = auth_(token);
+  foto = foto || {};
+  var full = jpeg_(foto.full, 600 * 1024), thumb = jpeg_(foto.thumb, 60 * 1024);
+  var desde = Date.now() - 864e5;
+  var hoy = rows_('Fotos').filter(function (f) { return f.usuarioId === me.id && new Date(f.creado).getTime() > desde; }).length;
+  if (hoy >= (parseInt(config_().MAX_FOTOS_DIA, 10) || 60)) throw new Error('Llegaste al máximo de fotos por hoy.');
+  var id = uid_(), dir = fotosFolder_();
+  var f1 = dir.createFile(Utilities.newBlob(full, 'image/jpeg', id + '.jpg'));
+  var f2 = dir.createFile(Utilities.newBlob(thumb, 'image/jpeg', id + '-mini.jpg'));
+  withLock_(function () { append_('Fotos', [{ id: id, usuarioId: me.id, full: f1.getId(), thumb: f2.getId(), creado: new Date().toISOString() }]); });
+  return { id: id };
+}
+
+/** Devuelve {id: dataUrl} para hasta 30 fotos. tam = 'thumb' | 'full'. */
+function apiFotos(token, ids, tam) {
+  auth_(token);
+  tam = tam === 'full' ? 'full' : 'thumb';
+  ids = (Array.isArray(ids) ? ids : []).slice(0, 30).map(String);
+  var cache = CacheService.getScriptCache(), out = {}, faltan = [];
+  ids.forEach(function (id) {
+    var hit = cache.get('foto:' + tam + ':' + id);
+    if (hit) out[id] = hit; else faltan.push(id);
+  });
+  if (faltan.length) {
+    var byId = {};
+    rows_('Fotos').forEach(function (f) { byId[f.id] = f; });
+    faltan.forEach(function (id) {
+      var f = byId[id]; if (!f) return;
+      try {
+        var url = 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(f[tam]).getBlob().getBytes());
+        out[id] = url;
+        if (url.length < 95000) cache.put('foto:' + tam + ':' + id, url, 21600);
+      } catch (e) { /* archivo borrado a mano en Drive */ }
+    });
+  }
+  return out;
 }
 
 /** Esconder de MI vista una publicación o todo lo de una persona. Idempotente. */

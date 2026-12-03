@@ -6,7 +6,7 @@ const vm = require('vm');
 
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 function boot() {
-  const ctx = vm.createContext({ console: { log() {} } });
+  const ctx = vm.createContext({ console: { log() {} }, atob, btoa });
   for (const f of ['tools/gas-mock.js', 'src/Shared.gs', 'src/Code.gs']) vm.runInContext(read(f), ctx, { filename: f });
   const call = (fn, ...a) => JSON.parse(JSON.stringify(ctx[fn](...a)));
   ctx.setup();
@@ -133,4 +133,29 @@ test('ocultar y volver a mostrar (publicación y persona)', () => {
   call('apiMostrar', b, 'persona', p1.autorId);
   assert.deepEqual(call('apiDatos', b).ocultos, { posts: [], personas: [] });
   assert.throws(() => call('apiOcultar', b, 'cualquiera', 'x'), /Tipo/);
+});
+
+test('fotos: subir, asociar al publicar y servir solo logueado', () => {
+  const { ctx, call, codigo } = boot();
+  const a = call('apiEntrar', { codigo, telefono: '1100000001', nombre: 'Ana P' }).token;
+  const b = call('apiEntrar', { codigo, telefono: '1100000002', nombre: 'Beto G' }).token;
+  const jpg = n => 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, ...Array(n).fill(7)]).toString('base64');
+  const { id } = call('apiSubirFoto', a, { full: jpg(5000), thumb: jpg(500) });
+  assert.match(id, /^[a-f0-9]{12}$/);
+  assert.throws(() => call('apiSubirFoto', a, { full: 'data:image/png;base64,AAAA', thumb: jpg(10) }), /formato/);
+  assert.throws(() => call('apiSubirFoto', a, { full: 'data:image/jpeg;base64,' + Buffer.from('<svg>').toString('base64'), thumb: jpg(10) }), /JPEG/);
+  assert.throws(() => call('apiSubirFoto', a, { full: jpg(700 * 1024), thumb: jpg(10) }), /pesada/);
+
+  // Beto no puede colgarse de la foto de Ana
+  const pb = call('apiPublicar', b, [{ intent: 'ofrezco', tipo: 'otro', detalle: 'flauta dulce', foto: id }]).posts[0];
+  assert.equal(pb.foto, '');
+  const pa = call('apiPublicar', a, [{ intent: 'ofrezco', tipo: 'otro', detalle: 'guitarra criolla', foto: id }]).posts.find(p => p.mine);
+  assert.equal(pa.foto, id);
+
+  const f = call('apiFotos', b, [id, 'nope'], 'thumb');
+  assert.deepEqual(Object.keys(f), [id]);
+  assert.equal(f[id], jpg(500));
+  assert.equal(call('apiFotos', b, [id], 'full')[id], jpg(5000));
+  assert.throws(() => call('apiFotos', 'x'.repeat(40), [id]), /SESION/);
+  assert.equal(Object.keys(ctx.__mock.drive).length, 2);
 });

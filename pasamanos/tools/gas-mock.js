@@ -64,13 +64,23 @@
         var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16);
       });
     },
-    sleep: function () {}
+    sleep: function () {},
+    base64Decode: function (s) { return Array.from(atob(s), function (c) { var b = c.charCodeAt(0); return b > 127 ? b - 256 : b; }); },
+    base64Encode: function (bytes) { return btoa(bytes.map(function (b) { return String.fromCharCode(b & 0xff); }).join('')); },
+    newBlob: function (bytes, type, name) { return { bytes: bytes.slice(), type: type, name: name }; }
   };
+  var drive = {};
+  function DFile(blob) { this.id = 'f' + Object.keys(drive).length; this.blob = blob; drive[this.id] = this; }
+  DFile.prototype.getId = function () { return this.id; };
+  DFile.prototype.getBlob = function () { var b = this.blob; return { getBytes: function () { return b.bytes.slice(); } }; };
+  var folder = { getId: function () { return 'folder1'; }, createFile: function (blob) { return new DFile(blob); } };
+  g.DriveApp = { createFolder: function () { return folder; }, getFolderById: function () { return folder; },
+    getFileById: function (id) { if (!drive[id]) throw new Error('no existe'); return drive[id]; } };
   // Por defecto Google Books "no conoce" el libro. Tests/preview pueden reemplazar __mock.books_api.
   g.UrlFetchApp = { fetch: function (url) {
     var body = (g.__mock.books_api || function () { return { totalItems: 0 }; })(url);
     return { getResponseCode: function () { return 200; }, getContentText: function () { return JSON.stringify(body); } };
   } };
   g.Logger = { log: function () { if (g.console) console.log.apply(console, arguments); } };
-  g.__mock = { books: books, props: props, cache: cache };
+  g.__mock = { books: books, props: props, cache: cache, drive: drive };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

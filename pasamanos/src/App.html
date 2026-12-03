@@ -9,7 +9,8 @@
     view: 'inicio',
     pubIntent: 'ofrezco',
     items: [],
-    exIntent: 'ofrezco', exTipo: '', exQ: ''
+    exIntent: 'ofrezco', exTipo: '', exQ: '',
+    fotos: {}, fotosPend: {}   // cache de miniaturas/fotos ya bajadas
   };
 
   function store(k, v) {
@@ -91,6 +92,7 @@
     if (S.view === 'explorar') renderExplorar();
     if (S.view === 'publicar') renderItems();
     if (S.view === 'mias') renderMias();
+    cargarFotos();
   }
 
   function mine() { return S.data.posts.filter(function (p) { return p.mine; }); }
@@ -122,7 +124,8 @@
     } else if (opts.mostrar) {
       right = '<button class="btn sm" data-action="mostrar" data-tipo="post" data-ref="' + id + '">Mostrar</button>';
     }
-    return '<div class="post"><div class="body">' +
+    var img = p.foto ? '<img class="thumb" alt="Foto" data-foto="' + esc(p.foto) + '" data-action="verFoto" data-id="' + esc(p.foto) + '">' : '';
+    return '<div class="post">' + img + '<div class="body">' +
       '<div>' + tag(p) + (opts.autor ? '<b>' + esc(p.autor) + '</b> · ' : '') + '<span class="muted small">' + hace(p.creado) + '</span></div>' +
       '<div class="what">' + esc(PM.resumen(p)) + '</div>' + det + '</div>' + right + '</div>';
   }
@@ -168,6 +171,7 @@
       var hay = PM.normalize([PM.resumen(p), p.detalle, p.autor, p.isbn].join(' '));
       return q.every(function (w) { return hay.indexOf(w) >= 0; });
     }).sort(function (a, b) { return a.creado < b.creado ? 1 : -1; });
+    setTimeout(cargarFotos, 0);
     $('#ex-list').innerHTML = list.length
       ? list.map(function (p) { return '<div class="card">' + postRow(p, { contact: !p.mine, autor: true }) + '</div>'; }).join('')
       : '<div class="empty">No hay nada con esos filtros.</div>';
@@ -227,8 +231,8 @@
         '<button class="btn scan" data-action="escanearItem" type="button" aria-label="Escanear código de barras">📷</button></div>' +
         (it._hint ? '<small class="hint">' + esc(it._hint) + '</small>' : '') + '</label>' +
         '<div class="grid2"><label>Grado' + sel('grado', it.grado, [['', 'Elegí…']].concat(grados.map(function (g) { return [g, g]; }))) + '</label>' +
-        '<label>Materia' + inp('materia', it.materia, 'list="dl-materias" placeholder="Matemática"') + '</label></div>' +
-        '<label>Título / editorial <span class="muted">(opcional)</span>' + inp('titulo', it.titulo, 'placeholder="ej: Biciencias 4"') + '</label>';
+        '<label>Materia <span class="muted">(opcional)</span>' + inp('materia', it.materia, 'list="dl-materias" placeholder="Matemática"') + '</label></div>' +
+        '<label>Título / editorial' + inp('titulo', it.titulo, 'placeholder="ej: Biciencias 4"') + '</label>';
     } else if (it.tipo === 'uniforme') {
       f = '<div class="grid2"><label>Prenda' + inp('prenda', it.prenda, 'list="dl-prendas" placeholder="Buzo"') + '</label>' +
         '<label>Talle' + inp('talle', it.talle, 'list="dl-talles" placeholder="4"') + '</label></div>' +
@@ -236,6 +240,9 @@
           .concat(it.intent === 'busco' ? [['indistinto', 'Me da igual']] : [])) + '</label>' +
         '<label>House <span class="muted">(si es de uno)</span>' + sel('house', it.house || '', [['', '—']].concat(PM.HOUSES.map(function (h) { return [h, h]; }))) + '</label></div>';
     }
+    f += it.foto
+      ? '<div class="foto-row"><img class="thumb" alt="Foto" data-foto="' + esc(it.foto) + '"><button class="linkbtn" data-action="quitarFoto" type="button">Quitar foto</button></div>'
+      : '<button class="btn foto-btn" data-action="agregarFoto" type="button">📷 Agregar foto <span class="muted">(opcional)</span></button>';
     f += '<label>' + (it.tipo === 'otro' ? '¿Qué es?' : 'Detalle / estado <span class="muted">(opcional)</span>') +
       '<textarea data-k="detalle" rows="2" placeholder="ej: tiene una manchita, muy buen estado">' + esc(it.detalle) + '</textarea></label>';
 
@@ -253,6 +260,7 @@
     el.innerHTML = datalists() + S.items.map(itemCard).join('');
     S.items.forEach(function (_, i) { renderMsgs(i); });
     updateBar();
+    cargarFotos();
   }
 
   function renderMsgs(i) {
@@ -370,6 +378,38 @@
 
     cerrarModal: closeModal,
 
+    agregarFoto: function (el) {
+      var it = S.items[+el.closest('[data-i]').dataset.i];
+      var input = $('#foto-file');
+      input.value = '';
+      input.onchange = function () {
+        var file = input.files && input.files[0]; if (!file) return;
+        busy(true);
+        Promise.all([achicar(file, 1280, 0.75), achicar(file, 320, 0.6)]).then(function (r) {
+          return api('apiSubirFoto', S.token, { full: r[0], thumb: r[1] }).then(function (res) {
+            S.fotos['thumb:' + res.id] = r[1]; S.fotos['full:' + res.id] = r[0];
+            it.foto = res.id;
+          });
+        }).then(function () { busy(false); rerenderKeepScroll(); })
+          .catch(function (e) { busy(false); toast(e.message || 'No pude subir la foto.'); });
+      };
+      input.click();
+    },
+
+    quitarFoto: function (el) { S.items[+el.closest('[data-i]').dataset.i].foto = ''; rerenderKeepScroll(); },
+
+    verFoto: function (el) {
+      var id = el.dataset.id;
+      modal('<img class="foto-full" alt="Foto" src="' + esc(S.fotos['full:' + id] || S.fotos['thumb:' + id] || '') + '">' +
+        '<button class="btn big" data-action="cerrarModal">Cerrar</button>');
+      if (S.fotos['full:' + id]) return;
+      api('apiFotos', S.token, [id], 'full').then(function (r) {
+        if (!r[id]) return;
+        S.fotos['full:' + id] = r[id];
+        var img = $('#modal-box .foto-full'); if (img) img.src = r[id];
+      }).catch(function () {});
+    },
+
     ocultar: function (el) {
       var p = S.data.posts.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!p) return;
       modal('<h2>Ocultar</h2><p>' + tag(p) + esc(PM.resumen(p)) + ' · ' + esc(p.autor) + '</p>' +
@@ -461,6 +501,41 @@
     api(ocultar ? 'apiOcultar' : 'apiMostrar', S.token, tipo, ref).catch(function (e) {
       S.data.ocultos = JSON.parse(antes); render(); toast('No se pudo guardar: ' + e.message);
     });
+  }
+
+  // ------------------------------------------------------------ fotos
+  // Achica en el celular: una foto de 12 MP pasa a ~150 KB (grande) y ~15 KB (miniatura).
+  function achicar(file, max, q) {
+    return new Promise(function (ok, ko) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        ok(c.toDataURL('image/jpeg', q));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); ko(new Error('No pude abrir la foto.')); };
+      img.src = url;
+    });
+  }
+
+  // Completa las <img data-foto> que estén en pantalla, bajando en un solo viaje las que falten.
+  function cargarFotos() {
+    var faltan = [];
+    $$('img[data-foto]').forEach(function (img) {
+      var id = img.dataset.foto, hit = S.fotos['thumb:' + id];
+      if (hit) { if (img.src !== hit) img.src = hit; }
+      else if (!S.fotosPend[id] && faltan.indexOf(id) < 0) faltan.push(id);
+    });
+    if (!faltan.length) return;
+    faltan = faltan.slice(0, 30);
+    faltan.forEach(function (id) { S.fotosPend[id] = 1; });
+    api('apiFotos', S.token, faltan, 'thumb').then(function (r) {
+      faltan.forEach(function (id) { delete S.fotosPend[id]; if (r[id]) S.fotos['thumb:' + id] = r[id]; });
+      cargarFotos();
+    }).catch(function () { faltan.forEach(function (id) { delete S.fotosPend[id]; }); });
   }
 
   function modal(html) { $('#modal-box').innerHTML = html; $('#modal').classList.remove('hidden'); }
