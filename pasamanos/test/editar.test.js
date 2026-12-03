@@ -27,7 +27,7 @@ test('editar: solo lo propio, valida y conserva la fecha', () => {
   const { call, codigo } = boot();
   const a = call('apiEntrar', { codigo, telefono: '1100000001', nombre: 'Ana P' }).token;
   const b = call('apiEntrar', { codigo, telefono: '1100000002', nombre: 'Beto G' }).token;
-  const p = call('apiPublicar', a, [{ intent: 'ofrezco', tipo: 'uniforme', prenda: 'Buzo', talle: '4', frisa: 'no' }]).posts[0];
+  const p = call('apiPublicar', a, [{ intent: 'ofrezco', precio: '1000', tipo: 'uniforme', prenda: 'Buzo', talle: '4', frisa: 'no' }]).posts[0];
 
   const d = call('apiEditar', a, p.id, { ...p, talle: '6', frisa: 'polar', detalle: 'le cosí el botón' });
   const e = d.posts.find(x => x.id === p.id);
@@ -62,5 +62,5 @@ test('precio: se guarda, se edita y "gratis" sobrevive a la planilla', () => {
   const p = call('apiPublicar', a, [{ intent: 'ofrezco', tipo: 'otro', detalle: 'flauta dulce', precio: '$5.000' }]).posts[0];
   assert.equal(p.precio, '5000');
   assert.equal(call('apiEditar', a, p.id, { ...p, precio: 'gratis' }).posts[0].precio, '0');
-  assert.equal(call('apiEditar', a, p.id, { ...p, precio: '' }).posts[0].precio, '');
+  assert.throws(() => call('apiEditar', a, p.id, { ...p, precio: '' }), /Falta el precio/);
 });

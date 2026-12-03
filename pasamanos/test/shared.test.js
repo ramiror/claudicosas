@@ -8,13 +8,15 @@ const vm = require('vm');
 const ctx = {};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/Shared.gs'), 'utf8') + '\nthis.PM = PM;', ctx);
 const PM = new Proxy(ctx.PM, { get: (o, k) => typeof o[k] === "function" ? (...a) => JSON.parse(JSON.stringify(o[k](...a)) ?? "null") : o[k] });
+// Las ofertas exigen precio; donde el test no es sobre eso, se completa uno.
+const V = it => PM.validate(it.intent === 'ofrezco' && !it.precio ? { ...it, precio: '1000' } : it);
 const pick = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
 
 test('libro simple', () => {
   const [i] = PM.parse('Tengo el libro de matemáticas de 4º grado disponible');
   assert.deepEqual(pick(i, ['intent', 'tipo', 'materia', 'grado']),
     { intent: 'ofrezco', tipo: 'libro', materia: 'Matemática', grado: '4º grado' });
-  assert.ok(PM.validate(i).ok);
+  assert.ok(V(i).ok);
 });
 
 test('variantes de grado', () => {
@@ -31,7 +33,7 @@ test('uniforme con frisa', () => {
   const [i] = PM.parse('tengo un pantalón de gimnasia talle 2 con frisa');
   assert.deepEqual(pick(i, ['tipo', 'prenda', 'talle', 'frisa']),
     { tipo: 'uniforme', prenda: 'Pantalón de gimnasia', talle: '2', frisa: 'si' });
-  assert.ok(PM.validate(i).ok);
+  assert.ok(V(i).ok);
 });
 
 test('buzo sin frisa con manchita, detalle conservado', () => {
@@ -42,11 +44,11 @@ test('buzo sin frisa con manchita, detalle conservado', () => {
 
 test('faltan datos -> errores', () => {
   const [i] = PM.parse('tengo un buzo talle 6');
-  const v = PM.validate(i);
+  const v = V(i);
   assert.equal(v.ok, false);
   assert.deepEqual(v.errors, ['Falta la tela (con frisa, sin frisa, polar…)']);
   const [l] = PM.parse('busco el libro de inglés');
-  assert.deepEqual(PM.validate(l).errors, ['Falta el grado']);
+  assert.deepEqual(V(l).errors, ['Falta el grado']);
 });
 
 test('varios ítems en un mensaje, hereda intención', () => {
@@ -54,7 +56,7 @@ test('varios ítems en un mensaje, hereda intención', () => {
   assert.equal(items.length, 3);
   assert.deepEqual(items.map(i => i.intent), ['ofrezco', 'ofrezco', 'busco']);
   assert.equal(items[2].frisa, 'indistinto');
-  assert.ok(items.every(i => PM.validate(i).ok));
+  assert.ok(items.every(i => V(i).ok));
 });
 
 test('tengo X busco Y en una línea', () => {
@@ -70,7 +72,7 @@ test('materias aprendidas de la comunidad', () => {
 test('otro', () => {
   const [i] = PM.parse('regalo flauta dulce yamaha');
   assert.equal(i.tipo, 'otro');
-  const v = PM.validate(i);
+  const v = V(i);
   assert.ok(v.ok); assert.equal(v.warnings.length, 1);
 });
 
@@ -132,7 +134,7 @@ test('ISBN completa desde el catálogo de la comunidad', () => {
   const catalogo = { '9788437604947': { titulo: 'Biciencias 4', materia: 'Ciencias Naturales', grado: '4º grado' } };
   const [i] = PM.parse('tengo 9788437604947 muy bien cuidado', { catalogo });
   assert.equal(i.titulo, 'Biciencias 4'); assert.equal(i.materia, 'Ciencias Naturales');
-  assert.ok(PM.validate(i).ok);
+  assert.ok(V(i).ok);
   assert.equal(i.detalle, 'Muy bien cuidado');
 });
 
@@ -160,8 +162,8 @@ test('telas: polar, plush, liviano', () => {
   assert.equal(f('busco short de verano t4').frisa, 'liviano');
   assert.equal(f('tengo short liviano t4').frisa, 'liviano');
   assert.equal(PM.resumen(PM.clean(f('tengo buzo polar t6'))), 'Buzo · talle 6 · polar');
-  assert.ok(PM.validate(f('tengo buzo polar t6')).ok);
-  assert.deepEqual(PM.validate(f('tengo buzo t6')).errors, ['Falta la tela (con frisa, sin frisa, polar…)']);
+  assert.ok(V(f('tengo buzo polar t6')).ok);
+  assert.deepEqual(V(f('tengo buzo t6')).errors, ['Falta la tela (con frisa, sin frisa, polar…)']);
   const C = s => PM.clean(f(s));
   assert.ok(!PM.compatibles(C('tengo buzo polar t6'), C('busco buzo con frisa t6')));
   assert.ok(PM.compatibles(C('tengo buzo polar t6'), C('busco buzo t6 cualquier tela')));
@@ -183,9 +185,9 @@ test('houses', () => {
 test('libro solo con título (sin materia)', () => {
   const [i] = PM.parse('tengo libro Huellas 5 de 5to grado, forrado');
   assert.equal(i.titulo, 'Huellas 5'); assert.equal(i.materia, ''); assert.equal(i.detalle, 'Forrado');
-  assert.ok(PM.validate(i).ok);
+  assert.ok(V(i).ok);
   assert.equal(PM.resumen(PM.clean(i)), 'Libro "Huellas 5" · 5º grado');
-  assert.deepEqual(PM.validate({ intent: 'busco', tipo: 'libro', grado: '5º grado' }).errors, ['Falta el título']);
+  assert.deepEqual(V({ intent: 'busco', tipo: 'libro', grado: '5º grado' }).errors, ['Falta el título']);
   const C = s => PM.clean(PM.parse(s)[0]);
   assert.ok(PM.compatibles(C('tengo libro "Huellas 5" de 5to'), C('busco libro huellas de 5to grado')));
   assert.ok(!PM.compatibles(C('tengo libro "Huellas 5" de 5to'), C('busco libro "Mundo Mágico" de 5to')));
@@ -236,7 +238,14 @@ test('precio en el formulario', () => {
   assert.equal(PM.fmtPrecio('12500'), '$ 12.500');
   assert.equal(PM.fmtPrecio('0'), 'Gratis');
   const it = { intent: 'ofrezco', tipo: 'otro', detalle: 'flauta dulce', precio: 'barato' };
-  assert.match(PM.validate(it).errors[0], /precio/);
+  assert.match(V(it).errors[0], /precio/);
   assert.equal(PM.clean({ ...it, precio: '$ 3.000' }).precio, '3000');
   assert.equal(PM.clean({ ...it, intent: 'busco', precio: '3000' }).precio, '');
+});
+
+test('precio obligatorio en ofertas, no en búsquedas', () => {
+  const base = { tipo: 'otro', detalle: 'flauta dulce' };
+  assert.deepEqual(PM.validate({ ...base, intent: 'ofrezco' }).errors, ['Falta el precio (o poné "gratis")']);
+  assert.ok(PM.validate({ ...base, intent: 'ofrezco', precio: 'gratis' }).ok);
+  assert.ok(PM.validate({ ...base, intent: 'busco' }).ok);
 });

@@ -24,7 +24,7 @@ test('flujo completo: registro, publicar, coincidir, contactar', () => {
   const ana = call('apiEntrar', { codigo: codigo.toUpperCase() + ' ', telefono: '011 15 2345 6789', nombre: 'Ana Pérez' }).token;
   const beto = call('apiEntrar', { codigo, telefono: '11 9999 0000', nombre: 'Beto Gómez' }).token;
 
-  call('apiPublicar', ana, [{ intent: 'ofrezco', tipo: 'libro', grado: '4º grado', materia: 'matematicas', detalle: '=HYPERLINK("x")' }]);
+  call('apiPublicar', ana, [{ intent: 'ofrezco', precio: '1000', tipo: 'libro', grado: '4º grado', materia: 'matematicas', detalle: '=HYPERLINK("x")' }]);
   const d = call('apiPublicar', beto, [{ intent: 'busco', tipo: 'libro', grado: '4º grado', materia: 'Matemática' }]);
 
   assert.equal(d.posts.length, 2);
@@ -52,7 +52,7 @@ test('flujo completo: registro, publicar, coincidir, contactar', () => {
 test('validación del lado del servidor', () => {
   const { call, codigo } = boot();
   const t = call('apiEntrar', { codigo, telefono: '1123456789', nombre: 'Ana P' }).token;
-  assert.throws(() => call('apiPublicar', t, [{ intent: 'ofrezco', tipo: 'uniforme', prenda: 'buzo', talle: '4' }]), /frisa/);
+  assert.throws(() => call('apiPublicar', t, [{ intent: 'ofrezco', precio: '1000', tipo: 'uniforme', prenda: 'buzo', talle: '4' }]), /frisa/);
   assert.throws(() => call('apiPublicar', t, [{ intent: 'x', tipo: 'libro', grado: '1º grado', materia: 'a' }]), /ofrecés/);
 });
 
@@ -70,7 +70,7 @@ test('tope de contactos por día', () => {
   const { ctx, call, codigo } = boot();
   const a = call('apiEntrar', { codigo, telefono: '1100000001', nombre: 'Ana P' }).token;
   const b = call('apiEntrar', { codigo, telefono: '1100000002', nombre: 'Beto G' }).token;
-  const p = call('apiPublicar', a, [{ intent: 'ofrezco', tipo: 'otro', detalle: 'flauta dulce' }]).posts[0];
+  const p = call('apiPublicar', a, [{ intent: 'ofrezco', precio: '1000', tipo: 'otro', detalle: 'flauta dulce' }]).posts[0];
   ctx.CacheService.getScriptCache().put('cfg', JSON.stringify(Object.assign(call('config_'), { MAX_CONTACTOS_DIA: '2' })));
   call('apiContacto', b, p.id); call('apiContacto', b, p.id);
   assert.throws(() => call('apiContacto', b, p.id), /máximo/);
@@ -90,7 +90,7 @@ test('catálogo por ISBN: aprende de la comunidad y consulta Google Books', () =
   assert.equal(urls.length, 1, 'cachea la respuesta de Google');
   assert.throws(() => call('apiIsbn', a, '123'), /ISBN/);
 
-  call('apiPublicar', a, [{ intent: 'ofrezco', tipo: 'libro', isbn: '978-84-376-0494-7', titulo: 'Cien años', materia: 'Lengua', grado: '7º grado' }]);
+  call('apiPublicar', a, [{ intent: 'ofrezco', precio: '1000', tipo: 'libro', isbn: '978-84-376-0494-7', titulo: 'Cien años', materia: 'Lengua', grado: '7º grado' }]);
   const d = call('apiDatos', b);
   assert.deepEqual(d.catalogo[isbn], { titulo: 'Cien años', materia: 'Lengua', grado: '7º grado' });
   assert.equal(d.posts[0].isbn, isbn);
@@ -110,7 +110,7 @@ test('migración: planilla vieja sin Libros ni columna isbn', () => {
   ss.getSheetByName('Publicaciones').data[0].pop(); // sin 'isbn'
   ctx.CacheService.getScriptCache().remove('schema'); ctx.schemaOk_ = false;
   const t = call('apiEntrar', { codigo, telefono: '1100000001', nombre: 'Ana P' }).token;
-  call('apiPublicar', t, [{ intent: 'ofrezco', tipo: 'libro', isbn: '9780306406157', materia: 'Inglés', grado: '1º año' }]);
+  call('apiPublicar', t, [{ intent: 'ofrezco', precio: '1000', tipo: 'libro', isbn: '9780306406157', materia: 'Inglés', grado: '1º año' }]);
   assert.equal(call('apiDatos', t).posts[0].isbn, '9780306406157');
 });
 
@@ -118,7 +118,7 @@ test('ocultar y volver a mostrar (publicación y persona)', () => {
   const { call, codigo } = boot();
   const a = call('apiEntrar', { codigo, telefono: '1100000001', nombre: 'Ana Pérez' }).token;
   const b = call('apiEntrar', { codigo, telefono: '1100000002', nombre: 'Beto G' }).token;
-  const posts = call('apiPublicar', a, [{ intent: 'ofrezco', tipo: 'otro', detalle: 'flauta dulce' }, { intent: 'ofrezco', tipo: 'otro', detalle: 'guitarra criolla' }]).posts;
+  const posts = call('apiPublicar', a, [{ intent: 'ofrezco', precio: '1000', tipo: 'otro', detalle: 'flauta dulce' }, { intent: 'ofrezco', precio: '1000', tipo: 'otro', detalle: 'guitarra criolla' }]).posts;
   const [p1] = posts;
   call('apiOcultar', b, 'post', p1.id);
   call('apiOcultar', b, 'post', p1.id); // idempotente
@@ -147,9 +147,9 @@ test('fotos: subir, asociar al publicar y servir solo logueado', () => {
   assert.throws(() => call('apiSubirFoto', a, { full: jpg(700 * 1024), thumb: jpg(10) }), /pesada/);
 
   // Beto no puede colgarse de la foto de Ana
-  const pb = call('apiPublicar', b, [{ intent: 'ofrezco', tipo: 'otro', detalle: 'flauta dulce', foto: id }]).posts[0];
+  const pb = call('apiPublicar', b, [{ intent: 'ofrezco', precio: '1000', tipo: 'otro', detalle: 'flauta dulce', foto: id }]).posts[0];
   assert.equal(pb.foto, '');
-  const pa = call('apiPublicar', a, [{ intent: 'ofrezco', tipo: 'otro', detalle: 'guitarra criolla', foto: id }]).posts.find(p => p.mine);
+  const pa = call('apiPublicar', a, [{ intent: 'ofrezco', precio: '1000', tipo: 'otro', detalle: 'guitarra criolla', foto: id }]).posts.find(p => p.mine);
   assert.equal(pa.foto, id);
 
   const f = call('apiFotos', b, [id, 'nope'], 'thumb');

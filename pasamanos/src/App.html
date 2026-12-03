@@ -245,7 +245,7 @@
         '<label>House <span class="muted">(si es de uno)</span>' + sel('house', it.house || '', [['', '—']].concat(PM.HOUSES.map(function (h) { return [h, h]; }))) + '</label></div>';
     }
     if (it.intent === 'ofrezco') {
-      f += '<label>Precio <span class="muted">(opcional)</span>' +
+      f += '<label>Precio' +
         inp('precio', it.precio === '0' ? 'gratis' : it.precio || '', 'inputmode="text" autocomplete="off" placeholder="ej: 5000, o gratis"') + '</label>';
     }
     f += it.foto

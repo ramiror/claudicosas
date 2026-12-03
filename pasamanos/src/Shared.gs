@@ -410,7 +410,11 @@ function PM_factory() {
       errors.push('Elegí el tipo');
     }
     if (String(item.detalle || '').length > 300) errors.push('El detalle es muy largo (máx. 300)');
-    if (item.intent === 'ofrezco' && parsePrecio(item.precio) === null) errors.push('No entiendo el precio: poné solo el número (ej: 5000) o "gratis"');
+    if (item.intent === 'ofrezco') {
+      var pp = parsePrecio(item.precio);
+      if (pp === '') errors.push('Falta el precio (o poné "gratis")');
+      else if (pp === null) errors.push('No entiendo el precio: poné solo el número (ej: 5000) o "gratis"');
+    }
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
 

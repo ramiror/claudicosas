@@ -12,11 +12,11 @@ setup();
   window.__CODIGO = codigo;
   function u(n, t, items) { var tok = apiEntrar({ codigo: codigo, telefono: t, nombre: n }).token; if (items) apiPublicar(tok, items); return tok; }
   u('Laura Fernández', '1155550001', PM.parse('busco libro de matemática de 4º grado\\nbusco buzo talle 6 con o sin frisa'));
-  u('Martín Sosa', '1155550002', PM.parse('tengo libro de lengua de 6to "Prácticas del lenguaje 6"\\ntengo pantalón de gimnasia talle 2 con frisa, impecable'));
+  u('Martín Sosa', '1155550002', PM.parse('tengo libro de lengua de 6to "Prácticas del lenguaje 6" a $6000\\ntengo pantalón de gimnasia talle 2 con frisa, impecable, 4 lucas'));
   u('Caro Ruiz', '1155550003', PM.parse('busco pantalón de gimnasia talle 2 con frisa\\nregalo flauta dulce yamaha'));
   __mock.books_api = function (url) { return /9780306406157/.test(url) ? { items: [{ volumeInfo: { title: 'English File', subtitle: 'Elementary', publisher: 'Oxford' } }] } : { totalItems: 0 }; };
   u('Sofi Luna', '1155550005', [{ intent: 'busco', tipo: 'libro', isbn: '9788437604947', grado: '7º grado', materia: 'Lengua', titulo: 'Cien años de soledad' }]);
-  window.__DEMO = u('Vos Demo', '1155550009', PM.parse('tengo el libro de matemáticas de 4º grado\\ntengo buzo talle 6 sin frisa con una manchita'));
+  window.__DEMO = u('Vos Demo', '1155550009', PM.parse('tengo el libro de matemáticas de 4º grado a $5.500\\nregalo buzo talle 6 sin frisa con una manchita'));
 })();
 var google = { script: { run: (function mk(h) {
   return new Proxy({}, { get: function (_, k) {
