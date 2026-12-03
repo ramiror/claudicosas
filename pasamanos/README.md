@@ -22,6 +22,8 @@ Corre en **Google Apps Script** y guarda todo en una **Google Sheet**. Costo: $0
 - **Fotos (opcional, una por ítem)**: el celular la achica (~150 KB la grande, ~15 KB la miniatura) y se guarda en tu Google Drive, en la carpeta `Pasamanos - fotos`, **privada**. Solo la sirve la app a gente logueada (`apiFotos`), nunca hay un link público. Tope diario configurable en `MAX_FOTOS_DIA`.
 - **Coincidencias**: oferta y búsqueda del mismo tipo con los mismos atributos clave. "Con o sin frisa" matchea con las dos. En libros, si los dos tienen ISBN, matchea por ISBN; si no, por grado y además por título (si los dos tienen) o por materia (la escrita o la que se deduce del título).
 - Las publicaciones vencen solas (`DIAS_VENCIMIENTO`) o con el botón "Entregado" o "Conseguido", según si lo ofrecías o lo buscabas.
+- **Editar**: en "Lo mío" cada publicación activa tiene "Editar" (mismo formulario y validaciones; sirve para agregar la foto después). Conserva la fecha original.
+- **Salir de este teléfono**: invalida la sesión también en el servidor.
 - **Ocultar**: si una coincidencia no te sirve, la ocultás (solo esa publicación o todo lo de esa persona). Es solo para tu vista, se guarda en la pestaña `Ocultos` y se deshace desde "Lo mío".
 
 ## Instalación (una vez)

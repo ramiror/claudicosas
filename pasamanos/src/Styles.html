@@ -72,6 +72,11 @@ textarea { resize: vertical; margin: 10px 0; }
 .foto-row { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
 .foto-btn { width: 100%; margin: 10px 0 0; }
 .foto-full { display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: 12px; background: var(--line); }
+.edit-only { display: none; }
+.editando .edit-only { display: block; }
+.editando > .card:first-child, .editando [data-action=quitar], .editando .item .orig { display: none; }
+.edit-title { margin: 14px 4px 0; }
+#pub-bar .edit-only { margin-top: 8px; }
 .err { color: var(--err); min-height: 1em; }
 
 .filters { position: sticky; top: 0; background: var(--bg); padding: 6px 0 4px; z-index: 2; }

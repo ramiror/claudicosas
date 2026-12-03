@@ -438,6 +438,15 @@ function PM_factory() {
     return d.length > 60 ? d.slice(0, 57) + '…' : d;
   }
 
+  // Mensaje claro para el error más común de cada caso.
+  function telError(phone) {
+    if (toWa(phone)) return '';
+    var d = String(phone || '').replace(/\D/g, '').replace(/^0/, '');
+    if (/^15\d{8}$/.test(d)) return 'Falta el código de área: poné por ejemplo 11 (CABA) o 221 (La Plata) y el número, sin el 15.';
+    if (d.length && d.length < 10) return 'Falta el código de área: ej. 11 2345 6789 (sin 0 ni 15).';
+    return 'Revisá el teléfono: código de área + número, sin 0 ni 15. Ej: 11 2345 6789';
+  }
+
   // Teléfono -> formato wa.me (Argentina por defecto). '' si no cierra.
   function toWa(phone) {
     var raw = String(phone || '').trim();
@@ -451,12 +460,13 @@ function PM_factory() {
         if (d.substr(i, 2) === '15') { d = d.slice(0, i) + d.slice(i + 2); break; }
       }
     }
+    if (d.length === 10 && d.indexOf('15') === 0) return ''; // "15 2345 6789": falta el código de área
     return d.length === 10 ? '549' + d : '';
   }
 
   return {
     normalize: normalize, parse: parse, validate: validate, clean: clean,
-    compatibles: compatibles, resumen: resumen, toWa: toWa, needsFrisa: needsFrisa,
+    compatibles: compatibles, resumen: resumen, toWa: toWa, telError: telError, needsFrisa: needsFrisa,
     normIsbn: normIsbn, fmtIsbn: fmtIsbn, fillFromCatalog: fillFromCatalog,
     MATERIAS: MATERIAS, PRENDAS: PRENDAS, GRADOS: GRADOS, TALLES: TALLES, TELAS: TELAS, HOUSES: HOUSES
   };

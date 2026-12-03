@@ -187,7 +187,7 @@ function apiEntrar(form) {
     throw new Error('El código de la comunidad no es correcto. Pedíselo a quien te pasó el link.');
   }
   var tel = PM.toWa(form.telefono);
-  if (!tel) throw new Error('Revisá el teléfono: código de área + número, sin 0 ni 15. Ej: 11 2345 6789');
+  if (!tel) throw new Error(PM.telError(form.telefono));
   var nombre = String(form.nombre || '').trim().replace(/\s+/g, ' ').slice(0, 60);
 
   return withLock_(function () {
@@ -359,6 +359,34 @@ function apiMostrar(token, tipo, ref) {
     var sh = sheet_('Ocultos');
     rows_('Ocultos').filter(function (o) { return o.usuarioId === me.id && o.tipo === tipo && o.ref === String(ref); })
       .reverse().forEach(function (o) { sh.deleteRow(o._row); });
+  });
+  return { ok: true };
+}
+
+/** Editar una publicación propia (mismas validaciones que al publicar). */
+function apiEditar(token, postId, raw) {
+  var me = auth_(token);
+  var c = PM.clean(raw || {});
+  var v = PM.validate(c);
+  if (!v.ok) throw new Error(v.errors.join(', '));
+  if (c.foto && !fotoDe_(c.foto, me.id)) c.foto = '';
+  withLock_(function () {
+    var p = rows_('Publicaciones').filter(function (r) { return r.id === postId; })[0];
+    if (!p || p.usuarioId !== me.id || p.estado !== 'activa') throw new Error('No encontré esa publicación.');
+    Object.keys(c).forEach(function (k) { p[k] = c[k]; });
+    p.actualizado = new Date().toISOString();
+    update_('Publicaciones', p);
+    c.isbn = p.isbn;
+    aprenderLibros_([c], p.actualizado);
+  });
+  return apiDatos(token);
+}
+
+/** Cerrar sesión de verdad: el token viejo deja de servir aunque alguien lo haya copiado. */
+function apiSalir(token) {
+  withLock_(function () {
+    var u = rows_('Usuarios').filter(function (r) { return r.token === token; })[0];
+    if (u) { u.token = 'x' + Utilities.getUuid(); update_('Usuarios', u); }
   });
   return { ok: true };
 }

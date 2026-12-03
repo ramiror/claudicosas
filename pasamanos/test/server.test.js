@@ -18,7 +18,7 @@ test('flujo completo: registro, publicar, coincidir, contactar', () => {
   const { call, codigo } = boot();
   assert.match(codigo, /^[a-z]+\d{3}$/);
   assert.throws(() => call('apiEntrar', { codigo: 'mal', telefono: '1123456789', nombre: 'Ana' }), /código/);
-  assert.throws(() => call('apiEntrar', { codigo, telefono: '123', nombre: 'Ana' }), /teléfono/);
+  assert.throws(() => call('apiEntrar', { codigo, telefono: '123', nombre: 'Ana' }), /código de área/);
   assert.throws(() => call('apiEntrar', { codigo, telefono: '1123456789' }), /primera vez/);
 
   const ana = call('apiEntrar', { codigo: codigo.toUpperCase() + ' ', telefono: '011 15 2345 6789', nombre: 'Ana Pérez' }).token;

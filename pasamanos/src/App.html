@@ -53,6 +53,7 @@
 
   // ------------------------------------------------------------ navegación
   function show(view) {
+    if (S.editando && view !== 'publicar') terminarEdicion();
     S.view = view;
     $$('.view').forEach(function (v) { v.classList.toggle('on', v.id === 'v-' + view); });
     var logged = ['inicio', 'explorar', 'publicar', 'mias'].indexOf(view) >= 0;
@@ -121,6 +122,7 @@
         '<button class="linkbtn small" data-action="ocultar" data-id="' + id + '">Ocultar</button></div>';
     } else if (opts.cerrar) {
       right = '<button class="btn sm" data-action="cerrar" data-id="' + id + '">' + (p.intent === 'ofrezco' ? 'Entregado' : 'Conseguido') + ' ✔</button>';
+      if (opts.editar) right = '<div class="acts">' + right + '<button class="linkbtn small" data-action="editar" data-id="' + id + '">Editar</button></div>';
     } else if (opts.mostrar) {
       right = '<button class="btn sm" data-action="mostrar" data-tipo="post" data-ref="' + id + '">Mostrar</button>';
     }
@@ -191,7 +193,7 @@
           .join('<hr style="border:0;border-top:1px solid var(--line)">') + '</div>';
     }
     $('#mias-list').innerHTML = (l.length
-      ? '<h3>Tus publicaciones activas</h3>' + l.map(function (p) { return '<div class="card">' + postRow(p, { cerrar: true }) + '</div>'; }).join('')
+      ? '<h3>Tus publicaciones activas</h3>' + l.map(function (p) { return '<div class="card">' + postRow(p, { cerrar: true, editar: true }) + '</div>'; }).join('')
       : '<div class="empty">No tenés publicaciones activas.</div>') +
       '<p class="center muted small">Cuando lo entregaste o lo conseguiste, marcalo así no te escriben de más.</p>' +
       ocultosHtml +
@@ -277,7 +279,9 @@
     $('#pub-bar').classList.toggle('hidden', !n);
     var b = $('#pub-btn');
     b.disabled = !!bad;
-    b.textContent = bad ? 'Completá ' + bad + (bad === 1 ? ' ítem' : ' ítems') + ' para publicar' : 'Publicar ' + (n === 1 ? '1 ítem' : n + ' ítems');
+    b.textContent = bad ? 'Completá ' + bad + (bad === 1 ? ' ítem' : ' ítems') + (S.editando ? ' para guardar' : ' para publicar')
+      : S.editando ? 'Guardar cambios' : 'Publicar ' + (n === 1 ? '1 ítem' : n + ' ítems');
+    $('#v-publicar').classList.toggle('editando', !!S.editando);
   }
 
   function onItemInput(e) {
@@ -298,7 +302,25 @@
   // ------------------------------------------------------------ acciones
   var actions = {
     recargar: cargar,
-    salir: function () { if (confirm('¿Salir de este teléfono? Para volver vas a necesitar el código.')) logout(); },
+    salir: function () {
+      if (!confirm('¿Salir de este teléfono? Para volver vas a necesitar el código y tu número.')) return;
+      var t = S.token;
+      logout();
+      try { api('apiSalir', t).catch(function () {}); } catch (e) { /* sin red: igual salimos */ }
+    },
+
+    editar: function (el) {
+      var p = S.data.posts.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!p) return;
+      S.borrador = { items: S.items, texto: $('#pub-texto').value };
+      var it = {};
+      ['intent', 'tipo', 'isbn', 'grado', 'materia', 'titulo', 'prenda', 'talle', 'frisa', 'house', 'detalle', 'foto'].forEach(function (k) { it[k] = p[k] || ''; });
+      it.texto = '';
+      S.items = [it];
+      S.editando = p.id;
+      show('publicar');
+    },
+
+    cancelarEdicion: function () { terminarEdicion(); show('mias'); },
 
     interpretar: function () {
       var txt = $('#pub-texto').value;
@@ -339,6 +361,12 @@
 
     publicar: function () {
       busy(true);
+      if (S.editando) {
+        return api('apiEditar', S.token, S.editando, S.items[0]).then(function (d) {
+          busy(false); toast('Cambios guardados.');
+          terminarEdicion(); S.view = 'mias'; setData(d);
+        }).catch(function (e) { busy(false); toast(e.message); });
+      }
       api('apiPublicar', S.token, S.items).then(function (d) {
         S.items = []; $('#pub-texto').value = ''; busy(false); toast('¡Publicado!');
         S.view = 'inicio'; setData(d);
@@ -501,6 +529,14 @@
     api(ocultar ? 'apiOcultar' : 'apiMostrar', S.token, tipo, ref).catch(function (e) {
       S.data.ocultos = JSON.parse(antes); render(); toast('No se pudo guardar: ' + e.message);
     });
+  }
+
+  function terminarEdicion() {
+    if (!S.editando) return;
+    S.editando = null;
+    var b = S.borrador || { items: [], texto: '' };
+    S.items = b.items; $('#pub-texto').value = b.texto; S.borrador = null;
+    $('#v-publicar').classList.remove('editando');
   }
 
   // ------------------------------------------------------------ fotos
