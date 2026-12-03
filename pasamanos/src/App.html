@@ -129,7 +129,8 @@
     var img = p.foto ? '<img class="thumb" alt="Foto" data-foto="' + esc(p.foto) + '" data-action="verFoto" data-id="' + esc(p.foto) + '">' : '';
     return '<div class="post">' + img + '<div class="body">' +
       '<div>' + tag(p) + (opts.autor ? '<b>' + esc(p.autor) + '</b> · ' : '') + '<span class="muted small">' + hace(p.creado) + '</span></div>' +
-      '<div class="what">' + esc(PM.resumen(p)) + '</div>' + det + '</div>' + right + '</div>';
+      '<div class="what">' + esc(PM.resumen(p)) + (p.precio ? ' <span class="precio' + (p.precio === '0' ? ' gratis' : '') + '">' + esc(PM.fmtPrecio(p.precio)) + '</span>' : '') +
+      '</div>' + det + '</div>' + right + '</div>';
   }
 
   function renderInicio(m) {
@@ -243,6 +244,10 @@
           .concat(it.intent === 'busco' ? [['indistinto', 'Me da igual']] : [])) + '</label>' +
         '<label>House <span class="muted">(si es de uno)</span>' + sel('house', it.house || '', [['', '—']].concat(PM.HOUSES.map(function (h) { return [h, h]; }))) + '</label></div>';
     }
+    if (it.intent === 'ofrezco') {
+      f += '<label>Precio <span class="muted">(opcional)</span>' +
+        inp('precio', it.precio === '0' ? 'gratis' : it.precio || '', 'inputmode="text" autocomplete="off" placeholder="ej: 5000, o gratis"') + '</label>';
+    }
     f += it.foto
       ? '<div class="foto-row"><img class="thumb" alt="Foto" data-foto="' + esc(it.foto) + '"><button class="linkbtn" data-action="quitarFoto" type="button">Quitar foto</button></div>'
       : '<button class="btn foto-btn" data-action="agregarFoto" type="button">📷 Agregar foto <span class="muted">(opcional)</span></button>';
@@ -314,7 +319,7 @@
       var p = S.data.posts.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!p) return;
       S.borrador = { items: S.items, texto: $('#pub-texto').value };
       var it = {};
-      ['intent', 'tipo', 'isbn', 'grado', 'materia', 'titulo', 'prenda', 'talle', 'frisa', 'house', 'detalle', 'foto'].forEach(function (k) { it[k] = p[k] || ''; });
+      ['intent', 'tipo', 'isbn', 'grado', 'materia', 'titulo', 'prenda', 'talle', 'frisa', 'house', 'detalle', 'foto', 'precio'].forEach(function (k) { it[k] = p[k] || ''; });
       it.texto = '';
       if (it.tipo === 'libro' && !it.titulo) it.titulo = it.materia;
       S.items = [it];
@@ -399,7 +404,7 @@
       api('apiContacto', S.token, p.id).then(function (c) {
         busy(false);
         var msg = 'Hola ' + c.nombre.split(' ')[0] + '! Te escribo desde ' + S.data.nombre + '. ' +
-          (p.intent === 'ofrezco' ? 'Vi que tenés: ' : 'Vi que buscás: ') + PM.resumen(p) + '.';
+          (p.intent === 'ofrezco' ? 'Vi que tenés: ' : 'Vi que buscás: ') + PM.resumen(p) + (p.precio ? ' (' + PM.fmtPrecio(p.precio) + ')' : '') + '.';
         modal('<h2>' + esc(c.nombre) + '</h2><p style="font-size:20px">' + esc(fmtTel(c.telefono)) + '</p>' +
           '<a class="wa" target="_blank" rel="noopener" href="https://wa.me/' + esc(c.telefono) + '?text=' + encodeURIComponent(msg) + '">Abrir WhatsApp</a>' +
           '<button class="btn big" data-action="cerrarModal">Cerrar</button>');

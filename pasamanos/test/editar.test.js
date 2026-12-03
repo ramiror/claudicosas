@@ -55,3 +55,12 @@ test('salir invalida la sesión en el servidor', () => {
   const t2 = call('apiEntrar', { codigo, telefono: '11 0000 0001' }).token;
   assert.equal(call('apiDatos', t2).me.nombre, 'Ana P');
 });
+
+test('precio: se guarda, se edita y "gratis" sobrevive a la planilla', () => {
+  const { call, codigo } = boot();
+  const a = call('apiEntrar', { codigo, telefono: '1100000001', nombre: 'Ana P' }).token;
+  const p = call('apiPublicar', a, [{ intent: 'ofrezco', tipo: 'otro', detalle: 'flauta dulce', precio: '$5.000' }]).posts[0];
+  assert.equal(p.precio, '5000');
+  assert.equal(call('apiEditar', a, p.id, { ...p, precio: 'gratis' }).posts[0].precio, '0');
+  assert.equal(call('apiEditar', a, p.id, { ...p, precio: '' }).posts[0].precio, '');
+});

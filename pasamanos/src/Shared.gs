@@ -202,12 +202,13 @@ function PM_factory() {
     var out = '';
     for (i = 0; i < raw.length; i++) out += kill[i] ? ' ' : raw.charAt(i);
     out = out.replace(/[º°ª]/g, ' ').replace(/\s+([,.;:])/g, '$1').replace(/\s+/g, ' ')
-      .replace(/\s+(?:de|del|el|la|un|una|y|e|para|en|con)(?=[,;.])/gi, ''); // "Huellas 5 de, forrado" -> "Huellas 5, forrado"
+      .replace(/\s+(?:de|del|el|la|un|una|y|e|para|en|con)(?=[,;.])/gi, '') // "Huellas 5 de, forrado" -> "Huellas 5, forrado"
+      .replace(/([,;])(?:\s*[,;])+/g, '$1');                                // ", ," que deja un dato sacado del medio
     var prev;
     do {
       prev = out;
       out = out.replace(/^[\s,.;:!¡¿?\-–—*•·]+|[\s,;:\-–—]+$/g, '')
-        .replace(/^(?:hola|de|del|el|la|los|las|un|una|unos|unas|y|e|que|es|para|en)(?:\s+|$)/i, '')
+        .replace(/^(?:hola|de|del|el|la|los|las|un|una|unos|unas|y|e|que|es|para|en)(?=[\s,;.]|$)/i, '')
         .replace(/\s+(?:de|del|el|la|un|una|y|e|para|en|con)$/i, '');
     } while (out !== prev);
     return out.charAt(0).toUpperCase() + out.slice(1);
@@ -251,12 +252,55 @@ function PM_factory() {
     return { isbn: found, rest: rest };
   }
 
+  // ---------- Precio (solo ofertas). '' = no dice, '0' = gratis, si no pesos enteros.
+  var NUM = '(\\d{1,3}(?:[.,]\\d{3})+|\\d+)';
+  var MULT = '(k|mil|lucas?)';
+  var RE_GRATIS = /\b(gratis|gratuit[oa]s?|sin cargo|regalo|regalamos|lo regalo|de onda)\b/i;
+  var RE_PRECIO_A = new RegExp('(?:\\b(?:a|por|precio:?|vale|sale)\\s*)?\\$\\s*' + NUM + '(?:\\s*' + MULT + ')?(?:\\s*(?:pesos|mangos))?', 'i');
+  var RE_PRECIO_B = new RegExp('(?:\\b(?:a|por|precio:?|vale|sale)\\s*)?\\b' + NUM + '\\s*(?:' + MULT + '(?:\\s*(?:pesos|mangos))?|(?:pesos|mangos))\\b', 'i');
+
+  function monto(num, mult) {
+    var v = parseInt(String(num).replace(/[.,]/g, ''), 10) * (mult ? 1000 : 1);
+    return v > 0 && v <= 10000000 ? String(v) : null;
+  }
+
+  // Del texto libre: saca el precio (si lo hay) y devuelve el resto.
+  function extractPrecio(raw) {
+    var m = RE_PRECIO_A.exec(raw) || RE_PRECIO_B.exec(raw);
+    if (m) {
+      var v = monto(m[1], m[2]);
+      if (v) return { precio: v, rest: raw.slice(0, m.index) + ' ' + raw.slice(m.index + m[0].length) };
+    }
+    var g = /\b(gratis|gratuit[oa]s?|sin cargo|de onda)\b/i.exec(raw);
+    if (g) return { precio: '0', rest: raw.slice(0, g.index) + ' ' + raw.slice(g.index + g[0].length) };
+    if (RE_GRATIS.test(raw)) return { precio: '0', rest: raw }; // "regalo X": la palabra queda para la intención
+    return { precio: '', rest: raw };
+  }
+
+  // Del campo del formulario: "5000", "$5.000", "5k", "5 lucas", "gratis". null = no se entiende.
+  function parsePrecio(s) {
+    s = String(s == null ? '' : s).trim();
+    if (!s) return '';
+    if (RE_GRATIS.test(s) || /^\$?\s*0+$/.test(s)) return '0';
+    var m = new RegExp('^\\$?\\s*' + NUM + '\\s*' + MULT + '?\\s*(?:pesos|mangos)?$', 'i').exec(s);
+    return m ? monto(m[1], m[2]) : null;
+  }
+
+  function fmtPrecio(p) {
+    if (p === '' || p == null) return '';
+    if (String(p) === '0') return 'Gratis';
+    return '$ ' + String(p).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
   function parseOne(raw, opts) {
     opts = opts || {};
     raw = String(raw);
     var texto = raw.trim();
     var ex = extractIsbn(raw);
     raw = ex.rest;
+    var pr$ = extractPrecio(raw);
+    raw = pr$.rest;
+    ex.rest = raw;
     // Lo que va entre comillas es el título: no lo usamos para adivinar materia/prenda.
     var q = raw.match(/["“«']([^"”»']{2,60})["”»']/);
     if (q) raw = raw.replace(q[0], ' ');
@@ -264,8 +308,9 @@ function PM_factory() {
     var item = {
       intent: parseIntent(t) || opts.intent || '',
       tipo: '', isbn: ex.isbn, grado: '', materia: '', titulo: '',
-      prenda: '', talle: '', frisa: '', house: '', detalle: '', texto: texto
+      prenda: '', talle: '', frisa: '', house: '', detalle: '', texto: texto, precio: ''
     };
+    if (item.intent === 'ofrezco') item.precio = pr$.precio;
     var pr = findIn(buildIndex(PRENDAS, opts.prendas), t);
     var idxM = buildIndex(MATERIAS, opts.materias);
     var ma = findIn(idxM, t);
@@ -365,6 +410,7 @@ function PM_factory() {
       errors.push('Elegí el tipo');
     }
     if (String(item.detalle || '').length > 300) errors.push('El detalle es muy largo (máx. 300)');
+    if (item.intent === 'ofrezco' && parsePrecio(item.precio) === null) errors.push('No entiendo el precio: poné solo el número (ej: 5000) o "gratis"');
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
 
@@ -373,7 +419,8 @@ function PM_factory() {
       intent: item.intent, tipo: item.tipo, isbn: '',
       grado: '', materia: '', titulo: '', prenda: '', talle: '', frisa: '', house: '',
       detalle: String(item.detalle || '').trim().slice(0, 300),
-      foto: /^[a-f0-9]{12}$/.test(String(item.foto || '')) ? String(item.foto) : ''
+      foto: /^[a-f0-9]{12}$/.test(String(item.foto || '')) ? String(item.foto) : '',
+      precio: item.intent === 'ofrezco' ? (parsePrecio(item.precio) || '') : ''
     };
     if (item.tipo === 'libro') {
       c.isbn = normIsbn(item.isbn);
@@ -469,6 +516,7 @@ function PM_factory() {
     normalize: normalize, parse: parse, validate: validate, clean: clean,
     compatibles: compatibles, resumen: resumen, toWa: toWa, telError: telError, needsFrisa: needsFrisa,
     normIsbn: normIsbn, fmtIsbn: fmtIsbn, fillFromCatalog: fillFromCatalog,
+    parsePrecio: parsePrecio, fmtPrecio: fmtPrecio,
     MATERIAS: MATERIAS, PRENDAS: PRENDAS, GRADOS: GRADOS, TALLES: TALLES, TELAS: TELAS, HOUSES: HOUSES
   };
 }

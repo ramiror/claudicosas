@@ -9,7 +9,7 @@ var COLS = {
   Config: ['clave', 'valor', 'nota'],
   Usuarios: ['id', 'token', 'nombre', 'telefono', 'aprobado', 'creado', 'ultimoAcceso'],
   Publicaciones: ['id', 'usuarioId', 'intent', 'tipo', 'grado', 'materia', 'titulo', 'prenda', 'talle', 'frisa',
-    'detalle', 'texto', 'estado', 'creado', 'actualizado', 'isbn', 'house', 'foto'],
+    'detalle', 'texto', 'estado', 'creado', 'actualizado', 'isbn', 'house', 'foto', 'precio'],
   Contactos: ['fecha', 'usuarioId', 'publicacionId', 'duenoId'],
   // Catálogo que arma la comunidad: el primero que publica un ISBN lo "enseña". Editable a mano.
   Libros: ['isbn', 'titulo', 'materia', 'grado', 'fuente', 'creado', 'actualizado'],
@@ -89,7 +89,7 @@ function ss_() {
   return SpreadsheetApp.openById(id);
 }
 
-var SCHEMA = 'v5'; // subirlo cuando cambian COLS: la planilla se migra sola
+var SCHEMA = 'v6'; // subirlo cuando cambian COLS: la planilla se migra sola
 var schemaOk_ = false;
 
 function sheet_(name) {
@@ -239,7 +239,7 @@ function apiDatos(token) {
     out.posts.push({
       id: p.id, mine: p.usuarioId === me.id, autor: displayName_(owner.nombre), autorId: p.usuarioId, isbn: String(p.isbn || ''),
       intent: p.intent, tipo: p.tipo, grado: String(p.grado), materia: String(p.materia), titulo: String(p.titulo),
-      prenda: String(p.prenda), talle: String(p.talle), frisa: String(p.frisa), house: String(p.house || ''), foto: String(p.foto || ''), detalle: String(p.detalle),
+      prenda: String(p.prenda), talle: String(p.talle), frisa: String(p.frisa), house: String(p.house || ''), foto: String(p.foto || ''), precio: String(p.precio === 0 ? '0' : p.precio || ''), detalle: String(p.detalle),
       creado: creado.toISOString()
     });
   });

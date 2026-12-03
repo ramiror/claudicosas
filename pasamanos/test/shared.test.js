@@ -207,3 +207,36 @@ test('materia oculta: hace de título y se deduce para coincidir', () => {
   // publicaciones viejas con solo materia siguen mostrándose bien
   assert.equal(PM.resumen({ tipo: 'libro', materia: 'Inglés', titulo: '', grado: '1º año' }), 'Libro "Inglés" · 1º año');
 });
+
+test('precio en texto libre (solo ofertas)', () => {
+  const P = s => PM.parse(s)[0];
+  assert.equal(P('tengo buzo talle 4 sin frisa a $5.000').precio, '5000');
+  assert.equal(P('tengo buzo talle 4 sin frisa, 5 lucas').precio, '5000');
+  assert.equal(P('tengo buzo t4 sin frisa 7k').precio, '7000');
+  assert.equal(P('tengo libro de mate de 4to 3500 pesos').precio, '3500');
+  assert.equal(P('tengo libro de mate de 4to, $ 12.500, forrado').detalle, 'Forrado');
+  assert.equal(P('regalo flauta dulce yamaha').precio, '0');
+  assert.equal(P('tengo buzo t4 sin frisa, gratis').precio, '0');
+  assert.equal(P('tengo buzo t4 sin frisa, gratis').detalle, '');
+  assert.equal(P('busco buzo t4 con frisa $5000').precio, '', 'en búsquedas no hay precio');
+  // que no se coma talles ni grados
+  const b = P('tengo pantalón de gimnasia talle 2 con frisa');
+  assert.equal(b.precio, ''); assert.equal(b.talle, '2');
+  assert.equal(P('tengo libro de mate de 4to').grado, '4º grado');
+});
+
+test('precio en el formulario', () => {
+  assert.equal(PM.parsePrecio('5000'), '5000');
+  assert.equal(PM.parsePrecio('$5.000'), '5000');
+  assert.equal(PM.parsePrecio('5 lucas'), '5000');
+  assert.equal(PM.parsePrecio('Gratis'), '0');
+  assert.equal(PM.parsePrecio('0'), '0');
+  assert.equal(PM.parsePrecio(''), '');
+  assert.equal(PM.parsePrecio('barato'), null);
+  assert.equal(PM.fmtPrecio('12500'), '$ 12.500');
+  assert.equal(PM.fmtPrecio('0'), 'Gratis');
+  const it = { intent: 'ofrezco', tipo: 'otro', detalle: 'flauta dulce', precio: 'barato' };
+  assert.match(PM.validate(it).errors[0], /precio/);
+  assert.equal(PM.clean({ ...it, precio: '$ 3.000' }).precio, '3000');
+  assert.equal(PM.clean({ ...it, intent: 'busco', precio: '3000' }).precio, '');
+});
