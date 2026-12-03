@@ -263,7 +263,7 @@ function apiPublicar(token, items) {
     var c = PM.clean(raw || {});
     var v = PM.validate(c);
     if (!v.ok) throw new Error('Ítem ' + (i + 1) + ': ' + v.errors.join(', '));
-    if (c.foto && !fotoDe_(c.foto, me.id)) c.foto = '';
+    c.foto = fotosDe_(c.foto, me.id);
     c.id = uid_(); c.usuarioId = me.id; c.texto = String(raw.texto || '').slice(0, 500);
     c.estado = 'activa'; c.creado = now; c.actualizado = now;
     return c;
@@ -286,8 +286,13 @@ function fotosFolder_() {
   return f;
 }
 
-function fotoDe_(id, usuarioId) {
-  return rows_('Fotos').some(function (f) { return f.id === id && f.usuarioId === usuarioId; });
+/** Deja solo las fotos (hasta 3) que subió esta persona: nadie se cuelga de fotos ajenas. */
+function fotosDe_(v, usuarioId) {
+  var ids = PM.fotos(v);
+  if (!ids.length) return '';
+  var mias = {};
+  rows_('Fotos').forEach(function (f) { if (f.usuarioId === usuarioId) mias[f.id] = 1; });
+  return ids.filter(function (id) { return mias[id]; }).join(',');
 }
 
 // "data:image/jpeg;base64,..." -> bytes, validando tipo y tamaño (la achica el celular antes de mandar).
@@ -369,7 +374,7 @@ function apiEditar(token, postId, raw) {
   var c = PM.clean(raw || {});
   var v = PM.validate(c);
   if (!v.ok) throw new Error(v.errors.join(', '));
-  if (c.foto && !fotoDe_(c.foto, me.id)) c.foto = '';
+  c.foto = fotosDe_(c.foto, me.id);
   withLock_(function () {
     var p = rows_('Publicaciones').filter(function (r) { return r.id === postId; })[0];
     if (!p || p.usuarioId !== me.id || p.estado !== 'activa') throw new Error('No encontré esa publicación.');

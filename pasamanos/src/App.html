@@ -126,7 +126,9 @@
     } else if (opts.mostrar) {
       right = '<button class="btn sm" data-action="mostrar" data-tipo="post" data-ref="' + id + '">Mostrar</button>';
     }
-    var img = p.foto ? '<img class="thumb" alt="Foto" data-foto="' + esc(p.foto) + '" data-action="verFoto" data-id="' + esc(p.foto) + '">' : '';
+    var fs = PM.fotos(p.foto);
+    var img = fs.length ? '<div class="thumbwrap" data-action="verFoto" data-ids="' + esc(fs.join(',')) + '"><img class="thumb" alt="Foto" data-foto="' + esc(fs[0]) + '">' +
+      (fs.length > 1 ? '<i class="mas">+' + (fs.length - 1) + '</i>' : '') + '</div>' : '';
     return '<div class="post">' + img + '<div class="body">' +
       '<div>' + tag(p) + (opts.autor ? '<b>' + esc(p.autor) + '</b> · ' : '') + '<span class="muted small">' + hace(p.creado) + '</span></div>' +
       '<div class="what">' + esc(PM.resumen(p)) + (p.precio ? ' <span class="precio' + (p.precio === '0' ? ' gratis' : '') + '">' + esc(PM.fmtPrecio(p.precio)) + '</span>' : '') +
@@ -248,9 +250,13 @@
       f += '<label>Precio' +
         inp('precio', it.precio === '0' ? 'gratis' : it.precio || '', 'inputmode="text" autocomplete="off" placeholder="ej: 5000, o gratis"') + '</label>';
     }
-    f += it.foto
-      ? '<div class="foto-row"><img class="thumb" alt="Foto" data-foto="' + esc(it.foto) + '"><button class="linkbtn" data-action="quitarFoto" type="button">Quitar foto</button></div>'
-      : '<button class="btn foto-btn" data-action="agregarFoto" type="button">📷 Agregar foto <span class="muted">(opcional)</span></button>';
+    var fs = PM.fotos(it.foto);
+    if (fs.length) f += '<div class="foto-row">' + fs.map(function (id) {
+      return '<div class="fotito"><img class="thumb" alt="Foto" data-foto="' + esc(id) + '" data-action="verFoto" data-ids="' + esc(fs.join(',')) + '" data-start="' + esc(id) + '">' +
+        '<button class="quitar-foto" data-action="quitarFoto" data-id="' + esc(id) + '" type="button" aria-label="Quitar foto">✕</button></div>';
+    }).join('') + '</div>';
+    if (fs.length < PM.MAX_FOTOS) f += '<button class="btn foto-btn" data-action="agregarFoto" type="button">📷 ' +
+      (fs.length ? 'Otra foto <span class="muted">(' + fs.length + ' de ' + PM.MAX_FOTOS + ')</span>' : 'Agregar foto <span class="muted">(opcional, hasta ' + PM.MAX_FOTOS + ')</span>') + '</button>';
     f += '<label>' + (it.tipo === 'otro' ? '¿Qué es?' : 'Detalle / estado <span class="muted">(opcional)</span>') +
       '<textarea data-k="detalle" rows="2" placeholder="ej: tiene una manchita, muy buen estado">' + esc(it.detalle) + '</textarea></label>';
 
@@ -423,7 +429,7 @@
         Promise.all([achicar(file, 1280, 0.75), achicar(file, 320, 0.6)]).then(function (r) {
           return api('apiSubirFoto', S.token, { full: r[0], thumb: r[1] }).then(function (res) {
             S.fotos['thumb:' + res.id] = r[1]; S.fotos['full:' + res.id] = r[0];
-            it.foto = res.id;
+            it.foto = PM.fotos(it.foto + ',' + res.id).join(',');
           });
         }).then(function () { busy(false); rerenderKeepScroll(); })
           .catch(function (e) { busy(false); toast(e.message || 'No pude subir la foto.'); });
@@ -431,17 +437,36 @@
       input.click();
     },
 
-    quitarFoto: function (el) { S.items[+el.closest('[data-i]').dataset.i].foto = ''; rerenderKeepScroll(); },
+    quitarFoto: function (el) {
+      var it = S.items[+el.closest('[data-i]').dataset.i];
+      it.foto = PM.fotos(it.foto).filter(function (id) { return id !== el.dataset.id; }).join(',');
+      rerenderKeepScroll();
+    },
 
+    // Galería: se desliza de costado; los puntitos dicen cuántas hay.
     verFoto: function (el) {
-      var id = el.dataset.id;
-      modal('<img class="foto-full" alt="Foto" src="' + esc(S.fotos['full:' + id] || S.fotos['thumb:' + id] || '') + '">' +
+      var ids = PM.fotos(el.dataset.ids);
+      if (!ids.length) return;
+      modal('<div class="galeria">' + ids.map(function (id) {
+        return '<img class="foto-full" alt="Foto" data-full="' + esc(id) + '" src="' + esc(S.fotos['full:' + id] || S.fotos['thumb:' + id] || '') + '">';
+      }).join('') + '</div>' +
+        (ids.length > 1 ? '<div class="puntos">' + ids.map(function (_, i) { return '<i' + (i ? '' : ' class="on"') + '></i>'; }).join('') + '</div>' : '') +
         '<button class="btn big" data-action="cerrarModal">Cerrar</button>');
-      if (S.fotos['full:' + id]) return;
-      api('apiFotos', S.token, [id], 'full').then(function (r) {
-        if (!r[id]) return;
-        S.fotos['full:' + id] = r[id];
-        var img = $('#modal-box .foto-full'); if (img) img.src = r[id];
+      var g = $('#modal-box .galeria'), start = ids.indexOf(el.dataset.start);
+      if (start > 0) g.scrollLeft = start * g.clientWidth;
+      g.onscroll = function () {
+        var n = Math.round(g.scrollLeft / g.clientWidth);
+        $$('#modal-box .puntos i').forEach(function (d, i) { d.classList.toggle('on', i === n); });
+      };
+      g.onscroll();
+      var faltan = ids.filter(function (id) { return !S.fotos['full:' + id]; });
+      if (!faltan.length) return;
+      api('apiFotos', S.token, faltan, 'full').then(function (r) {
+        faltan.forEach(function (id) {
+          if (!r[id]) return;
+          S.fotos['full:' + id] = r[id];
+          var img = $('#modal-box [data-full="' + id + '"]'); if (img) img.src = r[id];
+        });
       }).catch(function () {});
     },
 

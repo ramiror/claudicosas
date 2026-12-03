@@ -418,12 +418,22 @@ function PM_factory() {
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
 
+  // Hasta MAX_FOTOS ids de foto por ítem, guardados en una sola columna separados por coma.
+  var MAX_FOTOS = 3;
+  function fotos(v) {
+    var out = [];
+    String(v || '').split(/[\s,]+/).forEach(function (id) {
+      if (/^[a-f0-9]{12}$/.test(id) && out.indexOf(id) < 0 && out.length < MAX_FOTOS) out.push(id);
+    });
+    return out;
+  }
+
   function clean(item) {
     var c = {
       intent: item.intent, tipo: item.tipo, isbn: '',
       grado: '', materia: '', titulo: '', prenda: '', talle: '', frisa: '', house: '',
       detalle: String(item.detalle || '').trim().slice(0, 300),
-      foto: /^[a-f0-9]{12}$/.test(String(item.foto || '')) ? String(item.foto) : '',
+      foto: fotos(item.foto).join(','),
       precio: item.intent === 'ofrezco' ? (parsePrecio(item.precio) || '') : ''
     };
     if (item.tipo === 'libro') {
@@ -520,7 +530,7 @@ function PM_factory() {
     normalize: normalize, parse: parse, validate: validate, clean: clean,
     compatibles: compatibles, resumen: resumen, toWa: toWa, telError: telError, needsFrisa: needsFrisa,
     normIsbn: normIsbn, fmtIsbn: fmtIsbn, fillFromCatalog: fillFromCatalog,
-    parsePrecio: parsePrecio, fmtPrecio: fmtPrecio,
+    parsePrecio: parsePrecio, fmtPrecio: fmtPrecio, fotos: fotos, MAX_FOTOS: MAX_FOTOS,
     MATERIAS: MATERIAS, PRENDAS: PRENDAS, GRADOS: GRADOS, TALLES: TALLES, TELAS: TELAS, HOUSES: HOUSES
   };
 }
