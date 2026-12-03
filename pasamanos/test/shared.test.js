@@ -185,11 +185,25 @@ test('libro solo con título (sin materia)', () => {
   assert.equal(i.titulo, 'Huellas 5'); assert.equal(i.materia, ''); assert.equal(i.detalle, 'Forrado');
   assert.ok(PM.validate(i).ok);
   assert.equal(PM.resumen(PM.clean(i)), 'Libro "Huellas 5" · 5º grado');
-  assert.deepEqual(PM.validate({ intent: 'busco', tipo: 'libro', grado: '5º grado' }).errors, ['Falta el título (o la materia)']);
+  assert.deepEqual(PM.validate({ intent: 'busco', tipo: 'libro', grado: '5º grado' }).errors, ['Falta el título']);
   const C = s => PM.clean(PM.parse(s)[0]);
   assert.ok(PM.compatibles(C('tengo libro "Huellas 5" de 5to'), C('busco libro huellas de 5to grado')));
   assert.ok(!PM.compatibles(C('tengo libro "Huellas 5" de 5to'), C('busco libro "Mundo Mágico" de 5to')));
   assert.ok(!PM.compatibles(C('tengo libro "Huellas 5" de 5to'), C('busco libro "Huellas 6" de 6to')), 'otro grado');
   // título con materia adentro matchea con quien puso solo la materia
   assert.ok(PM.compatibles(C('tengo libro "Matemática en acción" de 4to'), C('busco libro de mate de 4to')));
+});
+
+test('materia oculta: hace de título y se deduce para coincidir', () => {
+  const [i] = PM.parse('busco libro de mate de 4to');
+  assert.equal(i.titulo, 'Matemática');
+  assert.equal(PM.resumen(PM.clean(i)), 'Libro "Matemática" · 4º grado');
+  // la materia se guarda deducida del título, aunque nadie la escriba
+  assert.equal(PM.clean({ intent: 'ofrezco', tipo: 'libro', grado: '4º grado', titulo: 'Matemática en acción 4' }).materia, 'Matemática');
+  const C = s => PM.clean(PM.parse(s)[0]);
+  assert.ok(PM.compatibles(C('tengo libro "Matemática en acción 4" de 4to'), C('busco libro de mate de 4to')));
+  assert.ok(PM.compatibles(C('tengo "Prácticas del lenguaje 6" de 6to'), C('busco libro de lengua de 6to')), 'sinónimos de materia');
+  assert.ok(!PM.compatibles(C('tengo libro Huellas 5 de 5to'), C('busco libro de mate de 5to')));
+  // publicaciones viejas con solo materia siguen mostrándose bien
+  assert.equal(PM.resumen({ tipo: 'libro', materia: 'Inglés', titulo: '', grado: '1º año' }), 'Libro "Inglés" · 1º año');
 });

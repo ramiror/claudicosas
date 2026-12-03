@@ -303,6 +303,8 @@ function PM_factory() {
       var resto = partes.join(', ');
       item.detalle = resto.charAt(0).toUpperCase() + resto.slice(1);
     }
+    // La materia no se muestra: si no hay título, la materia ES el título ("libro de mate" -> "Matemática").
+    if (item.tipo === 'libro' && !item.titulo && item.materia) item.titulo = item.materia;
     return item;
   }
 
@@ -349,7 +351,7 @@ function PM_factory() {
     if (item.tipo === 'libro') {
       if (item.isbn && !normIsbn(item.isbn)) errors.push('El ISBN no es válido: revisá los números');
       if (!item.grado) errors.push('Falta el grado');
-      if (!String(item.materia || '').trim() && !String(item.titulo || '').trim()) errors.push('Falta el título (o la materia)');
+      if (!String(item.titulo || '').trim() && !String(item.materia || '').trim()) errors.push('Falta el título');
     } else if (item.tipo === 'uniforme') {
       if (!item.prenda) errors.push('Falta qué prenda es');
       if (!item.talle) errors.push('Falta el talle');
@@ -376,8 +378,8 @@ function PM_factory() {
     if (item.tipo === 'libro') {
       c.isbn = normIsbn(item.isbn);
       c.grado = String(item.grado || '').trim().slice(0, 30);
-      c.materia = canonical(MATERIAS, item.materia).slice(0, 60);
-      c.titulo = String(item.titulo || '').trim().slice(0, 80);
+      c.titulo = String(item.titulo || '').trim().slice(0, 80) || canonical(MATERIAS, item.materia).slice(0, 80);
+      c.materia = materiaDe({ materia: item.materia, titulo: c.titulo }).slice(0, 60);
     } else if (item.tipo === 'uniforme') {
       c.prenda = canonical(PRENDAS, item.prenda).slice(0, 60);
       c.talle = String(item.talle || '').trim().toUpperCase().replace(/^UNICO$/, 'Único').slice(0, 10);
@@ -399,7 +401,7 @@ function PM_factory() {
       if (ia && ib) return ia === ib;
       if (n(a.grado) !== n(b.grado)) return false;
       var wa = palabrasTitulo(a.titulo), wb = palabrasTitulo(b.titulo);
-      if (wa.length && wb.length) return contenidas(wa, wb) || contenidas(wb, wa);
+      if (wa.length && wb.length && (contenidas(wa, wb) || contenidas(wb, wa))) return true;
       var ma = materiaDe(a), mb = materiaDe(b);
       return !!ma && n(ma) === n(mb);
     }
@@ -427,8 +429,7 @@ function PM_factory() {
 
   function resumen(item) {
     if (item.tipo === 'libro') {
-      var cab = item.materia ? 'Libro de ' + item.materia + (item.titulo ? ' · "' + item.titulo + '"' : '') : 'Libro "' + (item.titulo || '?') + '"';
-      return cab + ' · ' + (item.grado || '?');
+      return 'Libro "' + (item.titulo || item.materia || '?') + '" · ' + (item.grado || '?');
     }
     if (item.tipo === 'uniforme') {
       var f = TELA_LABEL[item.frisa] ? ' · ' + TELA_LABEL[item.frisa] : '';

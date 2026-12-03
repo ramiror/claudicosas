@@ -204,6 +204,8 @@
   function vocab() {
     return {
       materias: Object.keys(PM.MATERIAS).concat(S.data ? S.data.materias : []),
+      titulos: !S.data ? [] : S.data.posts.map(function (p) { return p.titulo; })
+        .concat(Object.keys(S.data.catalogo || {}).map(function (k) { return S.data.catalogo[k].titulo; })).filter(Boolean).sort(),
       prendas: Object.keys(PM.PRENDAS).concat(S.data ? S.data.prendas : [])
     };
   }
@@ -212,7 +214,7 @@
 
   function datalists() {
     var v = vocab();
-    return '<datalist id="dl-materias">' + uniq(v.materias).map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>' +
+    return '<datalist id="dl-titulos">' + uniq(v.titulos).map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>' +
       '<datalist id="dl-prendas">' + uniq(v.prendas).map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>' +
       '<datalist id="dl-talles">' + PM.TALLES.map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>';
   }
@@ -232,9 +234,8 @@
         inp('isbn', it.isbn ? (PM.fmtIsbn(it.isbn) || it.isbn) : '', 'inputmode="numeric" autocomplete="off" placeholder="978-…"') +
         '<button class="btn scan" data-action="escanearItem" type="button" aria-label="Escanear código de barras">📷</button></div>' +
         (it._hint ? '<small class="hint">' + esc(it._hint) + '</small>' : '') + '</label>' +
-        '<div class="grid2"><label>Grado' + sel('grado', it.grado, [['', 'Elegí…']].concat(grados.map(function (g) { return [g, g]; }))) + '</label>' +
-        '<label>Materia <span class="muted">(opcional)</span>' + inp('materia', it.materia, 'list="dl-materias" placeholder="Matemática"') + '</label></div>' +
-        '<label>Título / editorial' + inp('titulo', it.titulo, 'placeholder="ej: Biciencias 4"') + '</label>';
+        '<label>Título' + inp('titulo', it.titulo, 'list="dl-titulos" placeholder="ej: Biciencias 4, Matemática…"') + '</label>' +
+        '<label>Grado' + sel('grado', it.grado, [['', 'Elegí…']].concat(grados.map(function (g) { return [g, g]; }))) + '</label>';
     } else if (it.tipo === 'uniforme') {
       f = '<div class="grid2"><label>Prenda' + inp('prenda', it.prenda, 'list="dl-prendas" placeholder="Buzo"') + '</label>' +
         '<label>Talle' + inp('talle', it.talle, 'list="dl-talles" placeholder="4"') + '</label></div>' +
@@ -315,6 +316,7 @@
       var it = {};
       ['intent', 'tipo', 'isbn', 'grado', 'materia', 'titulo', 'prenda', 'talle', 'frisa', 'house', 'detalle', 'foto'].forEach(function (k) { it[k] = p[k] || ''; });
       it.texto = '';
+      if (it.tipo === 'libro' && !it.titulo) it.titulo = it.materia;
       S.items = [it];
       S.editando = p.id;
       show('publicar');
@@ -488,7 +490,7 @@
       if (r.titulo && !it.titulo) it.titulo = r.titulo;
       if (r.materia && !it.materia) it.materia = r.materia;
       if (r.grado && !it.grado) it.grado = r.grado;
-      it._hint = r.fuente === 'google' ? 'Encontramos el título. Completá materia y grado, así al próximo le sale solo.'
+      it._hint = r.fuente === 'google' ? 'Encontramos el título. Completá el grado, así al próximo le sale solo.'
         : 'Es la primera vez que aparece este libro: completá los datos y le sirven al próximo.';
       rerenderKeepScroll();
     }).catch(function () { it._hint = ''; rerenderKeepScroll(); });
