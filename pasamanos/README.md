@@ -59,7 +59,7 @@ La planilla se migra sola: crea las pestañas y columnas que falten. Si la versi
 
 ## Frontend en GitHub Pages (sin iframe, sin cartel de Google)
 
-La app que usa la gente vive en GitHub Pages: `https://ramiror.github.io/claudicosas/`. Es la misma UI de `src/`, armada por `tools/build-web.js`, y le habla a Apps Script con `fetch` a `doPost`, que funciona como API JSON. Así no hay iframe de Google, no aparece el cartel de "creado por un usuario de Apps Script", la cámara funciona en vivo y se puede agregar a la pantalla de inicio con ícono propio (`web/manifest.webmanifest`).
+La app que usa la gente vive en GitHub Pages: `https://stlukesnd.github.io/pasamanos/` (repo `stlukesnd/pasamanos`; antes `ramiror.github.io/claudicosas`). Es la misma UI de `src/`, armada por `tools/build-web.js`, y le habla a Apps Script con `fetch` a `doPost`, que funciona como API JSON. Así no hay iframe de Google, no aparece el cartel de "creado por un usuario de Apps Script", la cámara funciona en vivo y se puede agregar a la pantalla de inicio con ícono propio (`web/manifest.webmanifest`).
 
 - `doPost` recibe `{"fn": "apiDatos", "args": [...]}` como `text/plain`, para que el navegador no haga el preflight CORS, que Apps Script no contesta. Devuelve `{"ok": ...}` o `{"error": "..."}`. Solo atiende las funciones `api*` de la lista blanca `API_()`.
 - La URL `/exec` sigue sirviendo la app vieja (`doGet` + `google.script.run`) como respaldo. El escáner ahí usa foto.
@@ -68,7 +68,7 @@ Configuración (una vez):
 
 1. En Settings → Pages, elegí Source = **GitHub Actions**.
 2. En Settings → Secrets and variables → Actions → Variables, creá `PASAMANOS_EXEC_URL` con la URL `/exec` del deploy.
-3. El workflow `pasamanos-pages` corre solo cuando cambia `src/` o `web/`. También se puede correr a mano (Actions → Run workflow).
+3. El workflow `pasamanos-pages` corre solo con cada push a `main` que cambie `src/` o `web/`. También se puede correr a mano (Actions → Run workflow).
 
 **Orden al publicar cambios del backend**: primero el release de Apps Script (tag `pasamanos-v*`), después Pages. Si el frontend nuevo le pega a un script viejo, la app avisa "el servidor respondió algo raro" hasta que salga el release.
 

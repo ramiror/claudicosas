@@ -6,7 +6,7 @@ name: pasamanos-pages
 #           Settings > Variables > PASAMANOS_EXEC_URL = https://script.google.com/macros/s/<deploymentId>/exec
 on:
   push:
-    branches: ['claude/cool-rubin-qjmav4']
+    branches: ['main']
     paths: ['pasamanos/web/**', 'pasamanos/src/**', 'pasamanos/tools/render.js', 'pasamanos/tools/build-web.js', '.github/workflows/pasamanos-pages.yml']
   workflow_dispatch:
 
