@@ -81,6 +81,13 @@
     var body = (g.__mock.books_api || function () { return { totalItems: 0 }; })(url);
     return { getResponseCode: function () { return 200; }, getContentText: function () { return JSON.stringify(body); } };
   } };
+  g.ContentService = {
+    MimeType: { JSON: 'application/json' },
+    createTextOutput: function (s) {
+      var o = { text: s, type: 'text/plain' };
+      return { setMimeType: function (t) { o.type = t; return this; }, getContent: function () { return o.text; }, getMimeType: function () { return o.type; } };
+    }
+  };
   g.Logger = { log: function () { if (g.console) console.log.apply(console, arguments); } };
   g.__mock = { books: books, props: props, cache: cache, drive: drive };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -39,6 +39,35 @@ function doGet() {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
+/**
+ * API JSON para el frontend de GitHub Pages (sin iframe de Google: cámara en vivo, sin cartel).
+ * Body (text/plain, para evitar el preflight CORS que Apps Script no contesta): {"fn":"apiDatos","args":[token]}
+ * Respuesta: {"ok": resultado} o {"error": "mensaje"}. Siempre HTTP 200; el error va adentro.
+ */
+function doPost(e) {
+  var out;
+  try {
+    var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var api = API_();
+    // hasOwnProperty: que 'constructor', '__proto__' y compañía no lleguen por el prototipo.
+    if (typeof req.fn !== 'string' || !Object.prototype.hasOwnProperty.call(api, req.fn)) throw new Error('Función desconocida.');
+    var fn = api[req.fn];
+    out = { ok: fn.apply(null, Array.isArray(req.args) ? req.args : []) };
+  } catch (err) {
+    out = { error: String((err && err.message) || err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Lista blanca: solo estas funciones se pueden llamar desde afuera.
+function API_() {
+  return {
+    apiEntrar: apiEntrar, apiDatos: apiDatos, apiPublicar: apiPublicar, apiEditar: apiEditar,
+    apiSalir: apiSalir, apiCerrar: apiCerrar, apiContacto: apiContacto, apiIsbn: apiIsbn,
+    apiOcultar: apiOcultar, apiMostrar: apiMostrar, apiSubirFoto: apiSubirFoto, apiFotos: apiFotos
+  };
+}
+
 function include(name) {
   return HtmlService.createHtmlOutputFromFile(name).getContent();
 }

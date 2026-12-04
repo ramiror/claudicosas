@@ -3,7 +3,7 @@
 // una planilla en memoria. Sirve para probar sin tocar Google.  node tools/preview.js
 const fs = require('fs');
 const path = require('path');
-const R = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+const { render, R } = require('./render');
 
 const seed = `
 setup();
@@ -33,12 +33,7 @@ if (location.hash === '#demo') try { localStorage.setItem('pm_token', window.__D
 // ZXING_LOCAL=/ruta/index.min.js: inyecta ZXing local (sin CDN) para probar el escáner offline.
 const zx = process.env.ZXING_LOCAL ? '<script>' + fs.readFileSync(process.env.ZXING_LOCAL, 'utf8') + '</script>' : '';
 
-let html = R('src', 'Index.html')
-  .replace(/<\?=\s*nombre\s*\?>/g, 'Pasamanos')
-  .replace(/<\?!=\s*include\('(\w+)'\)\s*\?>/g, (_, f) => R('src', f + '.html'))
-  .replace(/<\?!=\s*sharedSource\(\)\s*\?>/, () => [R('tools', 'gas-mock.js'), R('src', 'Shared.gs'), R('src', 'Code.gs'), seed].join('\n;\n'));
-
-html = html.replace('</head>', () => zx + '</head>');
+const html = render({ head: zx, script: [R('tools', 'gas-mock.js'), R('src', 'Shared.gs'), R('src', 'Code.gs'), seed].join('\n;\n') });
 fs.mkdirSync(path.join(__dirname, '..', 'dist'), { recursive: true });
 const out = path.join(__dirname, '..', 'dist', 'preview.html');
 fs.writeFileSync(out, html);

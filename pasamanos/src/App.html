@@ -39,15 +39,39 @@
   }
   function fmtTel(t) { return t.indexOf('549') === 0 ? '+54 9 ' + t.slice(3, 5) + ' ' + t.slice(5, 9) + '-' + t.slice(9) : '+' + t; }
 
+  // Dos transportes, misma API:
+  //  - servida por Apps Script (doGet): google.script.run.
+  //  - servida por GitHub Pages: fetch a doPost. Va como text/plain para que sea un "simple request"
+  //    y no dispare el preflight CORS (Apps Script no contesta OPTIONS). Google responde con un
+  //    302 a googleusercontent, que sí trae Access-Control-Allow-Origin: *.
+  function transporte(fn, args) {
+    if (window.google && google.script && google.script.run) {
+      return new Promise(function (ok, ko) { google.script.run.withSuccessHandler(ok).withFailureHandler(ko)[fn].apply(null, args); });
+    }
+    return fetch(window.PM_EXEC_URL, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn: fn, args: args })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('El servidor no respondió (' + r.status + '). Probá de nuevo en un rato.');
+      return r.json().catch(function () {
+        // Apps Script contesta HTML si la versión publicada no tiene doPost o la URL está mal.
+        throw new Error('El servidor respondió algo raro. Si recién se actualizó la app, falta publicar la versión nueva del script.');
+      });
+    }, function () {
+      throw new Error('No hay conexión. Fijate el wifi o los datos y probá de nuevo.');
+    }).then(function (j) {
+      if (j && 'error' in j) throw new Error(j.error);
+      return j ? j.ok : null;
+    });
+  }
+
   function api(fn) {
     var args = Array.prototype.slice.call(arguments, 1);
-    return new Promise(function (ok, ko) {
-      google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) {
-        var m = (e && e.message) || String(e);
-        if (/SESION/.test(m)) { logout(); return ko(new Error('Tu sesión venció, volvé a entrar.')); }
-        if (/PENDIENTE/.test(m)) { show('pendiente'); return ko(new Error('Tu registro está pendiente.')); }
-        ko(new Error(m.replace(/^Error:\s*/, '').replace(/^Exception:\s*/, '')));
-      })[fn].apply(null, args);
+    return transporte(fn, args).catch(function (e) {
+      var m = (e && e.message) || String(e);
+      if (/SESION/.test(m)) { logout(); throw new Error('Tu sesión venció, volvé a entrar.'); }
+      if (/PENDIENTE/.test(m)) { show('pendiente'); throw new Error('Tu registro está pendiente.'); }
+      throw new Error(m.replace(/^Error:\s*/, '').replace(/^Exception:\s*/, ''));
     });
   }
 
@@ -419,6 +443,8 @@
 
     cerrarModal: closeModal,
 
+    scanFoto: function () { var cb = S.scanCb; closeModal(); pedirFoto(cb); },
+
     agregarFoto: function (el) {
       var it = S.items[+el.closest('[data-i]').dataset.i];
       var input = $('#foto-file');
@@ -488,7 +514,7 @@
     mostrar: function (el) { cambiarOculto(false, el.dataset.tipo, el.dataset.ref); toast('Listo, se ve de nuevo.'); },
 
     escanear: function () {
-      pedirFoto(function (isbn) {
+      pedirIsbn(function (isbn) {
         S.items.push({ intent: S.pubIntent, tipo: 'libro', isbn: isbn, grado: '', materia: '', titulo: '', prenda: '', talle: '', frisa: '', detalle: '', texto: '' });
         renderItems();
         buscarIsbn(S.items.length - 1);
@@ -498,7 +524,7 @@
 
     escanearItem: function (el) {
       var i = +el.closest('[data-i]').dataset.i;
-      pedirFoto(function (isbn) { S.items[i].isbn = isbn; buscarIsbn(i); });
+      pedirIsbn(function (isbn) { S.items[i].isbn = isbn; buscarIsbn(i); });
     }
   };
 
@@ -524,6 +550,28 @@
         : 'Es la primera vez que aparece este libro: completá los datos y le sirven al próximo.';
       rerenderKeepScroll();
     }).catch(function () { it._hint = ''; rerenderKeepScroll(); });
+  }
+
+  // Un toque: cámara en vivo si se puede; si no (iframe de Apps Script, sin permiso), foto.
+  function pedirIsbn(cb) {
+    if (!Scanner.puedeVivo()) return pedirFoto(cb);
+    S.scanCb = cb;
+    modal('<h2>Apuntá al código de barras</h2>' +
+      '<div class="visor"><video muted playsinline></video><i class="mira"></i></div>' +
+      '<p class="muted small center" id="visor-msg">Se lee solo. Está en la contratapa, con el ISBN arriba.</p>' +
+      '<button class="btn big" data-action="scanFoto">📷 Mejor saco una foto</button>' +
+      '<button class="btn big" data-action="cerrarModal">Cancelar</button>');
+    Scanner.enVivo($('#modal-box video'), function (code) {
+      closeModal();
+      var isbn = PM.normIsbn(code);
+      try { navigator.vibrate && navigator.vibrate(60); } catch (e) { /* no todos vibran */ }
+      toast('ISBN ' + PM.fmtIsbn(isbn) + ' ✔');
+      cb(isbn);
+    }, function (code) { return !!PM.normIsbn(code); }).catch(function (e) {
+      // Sin cámara: dejamos el modal con el botón de foto (abrir el selector acá lo bloquea el navegador).
+      var v = $('#modal-box .visor'); if (v) v.remove();
+      var m = $('#visor-msg'); if (m) { m.textContent = e.message + ' Mientras, sacá una foto del código.'; m.classList.add('err'); }
+    });
   }
 
   function pedirFoto(cb) {
@@ -606,8 +654,8 @@
     }).catch(function () { faltan.forEach(function (id) { delete S.fotosPend[id]; }); });
   }
 
-  function modal(html) { $('#modal-box').innerHTML = html; $('#modal').classList.remove('hidden'); }
-  function closeModal() { $('#modal').classList.add('hidden'); }
+  function modal(html) { Scanner.detener(); $('#modal-box').innerHTML = html; $('#modal').classList.remove('hidden'); }
+  function closeModal() { Scanner.detener(); $('#modal').classList.add('hidden'); }
 
   // ------------------------------------------------------------ eventos
   document.addEventListener('click', function (e) {

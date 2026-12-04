@@ -1,12 +1,13 @@
 name: pasamanos-pages
 
-# Publica pasamanos/web en GitHub Pages: https://<usuario>.github.io/<repo>/
+# Publica el frontend de Pasamanos en GitHub Pages (https://<usuario>.github.io/<repo>/): la app
+# entera, sin iframe, hablándole a doPost de Apps Script. Lo arma pasamanos/tools/build-web.js.
 # Requiere: Settings > Pages > Source = "GitHub Actions"
 #           Settings > Variables > PASAMANOS_EXEC_URL = https://script.google.com/macros/s/<deploymentId>/exec
 on:
   push:
     branches: ['claude/cool-rubin-qjmav4']
-    paths: ['pasamanos/web/**', '.github/workflows/pasamanos-pages.yml']
+    paths: ['pasamanos/web/**', 'pasamanos/src/**', 'pasamanos/tools/render.js', 'pasamanos/tools/build-web.js', '.github/workflows/pasamanos-pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -26,12 +27,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Inyectar URL de la app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Armar el sitio
         env:
           EXEC_URL: ${{ vars.PASAMANOS_EXEC_URL }}
-        run: |
-          mkdir -p _site
-          sed "s|__EXEC_URL__|${EXEC_URL}|" pasamanos/web/index.html > _site/index.html
+        run: node pasamanos/tools/build-web.js _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

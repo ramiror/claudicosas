@@ -77,6 +77,12 @@ textarea { resize: vertical; margin: 10px 0; }
 .galeria { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .galeria::-webkit-scrollbar { display: none; }
 .galeria .foto-full { flex: 0 0 100%; scroll-snap-align: center; }
+.visor { position: relative; border-radius: 12px; overflow: hidden; background: #000; aspect-ratio: 4 / 3; }
+.visor video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.visor .mira { position: absolute; left: 7.5%; right: 7.5%; top: 25%; bottom: 25%; border: 3px solid #fff; border-radius: 10px; box-shadow: 0 0 0 999px #0006; }
+.visor .mira::after { content: ''; position: absolute; left: 6%; right: 6%; top: 50%; height: 2px; background: #e74c3c; animation: barrido 1.6s ease-in-out infinite alternate; }
+@keyframes barrido { from { transform: translateY(-30px); } to { transform: translateY(30px); } }
+#visor-msg { margin: 10px 0 2px; }
 .puntos { display: flex; justify-content: center; gap: 6px; margin: 10px 0 2px; }
 .puntos i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
 .puntos i.on { background: var(--pri); }
