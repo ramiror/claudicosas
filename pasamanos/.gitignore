@@ -2,3 +2,5 @@ node_modules/
 dist/
 .clasp.json
 .clasprc.json
+.env
+.deploy.id
