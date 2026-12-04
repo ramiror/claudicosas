@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read   # deploy-pages lista los artefactos de la corrida
   pages: write
   id-token: write
 
