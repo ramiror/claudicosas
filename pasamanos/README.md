@@ -87,6 +87,7 @@ Para probar local: `EXEC_URL=https://script.google.com/macros/s/<id>/exec node t
 ```bash
 npm test         # parser + backend contra una Sheet en memoria (tools/gas-mock.js)
 npm run preview  # dist/preview.html: la UI real con datos de ejemplo, sin Google
+npm run abrir    # abre la app en el navegador: [web|exec|preview] (default: web)
 # Escáner offline: ZXING_LOCAL=node_modules/@zxing/library/umd/index.min.js npm run preview
 ```
 
