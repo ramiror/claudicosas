@@ -58,7 +58,8 @@
         throw new Error('El servidor respondió algo raro. Si recién se actualizó la app, falta publicar la versión nueva del script.');
       });
     }, function () {
-      throw new Error('No hay conexión. Fijate el wifi o los datos y probá de nuevo.');
+      // Ojo: si el script publicado no tiene doPost, Google contesta sin CORS y cae acá también.
+      throw new Error('No pude hablar con el servidor. Fijate el wifi o los datos; si andan, la app se está actualizando: probá en un rato.');
     }).then(function (j) {
       if (j && 'error' in j) throw new Error(j.error);
       return j ? j.ok : null;
