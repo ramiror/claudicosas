@@ -7,7 +7,8 @@
 
 var COLS = {
   Config: ['clave', 'valor', 'nota'],
-  Usuarios: ['id', 'token', 'nombre', 'telefono', 'aprobado', 'creado', 'ultimoAcceso'],
+  // pin: hash (nunca el PIN). Para resetear un PIN olvidado, borrá la celda.
+  Usuarios: ['id', 'token', 'nombre', 'telefono', 'aprobado', 'creado', 'ultimoAcceso', 'pin'],
   Publicaciones: ['id', 'usuarioId', 'intent', 'tipo', 'grado', 'materia', 'titulo', 'prenda', 'talle', 'frisa',
     'detalle', 'texto', 'estado', 'creado', 'actualizado', 'isbn', 'house', 'foto', 'precio'],
   Contactos: ['fecha', 'usuarioId', 'publicacionId', 'duenoId'],
@@ -25,7 +26,8 @@ var DEFAULTS = [
   ['REQUIERE_APROBACION', 'no', 'si = cada registro nuevo espera que pongas "si" en Usuarios.aprobado'],
   ['MAX_CONTACTOS_DIA', '40', 'Cuántos teléfonos puede pedir una persona por día'],
   ['MAX_FOTOS_DIA', '60', 'Cuántas fotos puede subir una persona por día'],
-  ['DIAS_VENCIMIENTO', '200', 'Las publicaciones más viejas que esto se ocultan solas']
+  ['DIAS_VENCIMIENTO', '200', 'Las publicaciones más viejas que esto se ocultan solas'],
+  ['PIN_REQUERIDO', 'no', 'si = cada persona necesita un PIN para entrar desde otro celu. Al prenderlo, a quien no tenga se le pide crearlo. PIN olvidado: borrá la celda pin en Usuarios']
 ];
 
 // ---------------------------------------------------------------- web
@@ -63,7 +65,7 @@ function doPost(e) {
 function API_() {
   return {
     apiEntrar: apiEntrar, apiDatos: apiDatos, apiPublicar: apiPublicar, apiEditar: apiEditar,
-    apiSalir: apiSalir, apiCerrar: apiCerrar, apiContacto: apiContacto, apiIsbn: apiIsbn,
+    apiSalir: apiSalir, apiCrearPin: apiCrearPin, apiCerrar: apiCerrar, apiContacto: apiContacto, apiIsbn: apiIsbn,
     apiOcultar: apiOcultar, apiMostrar: apiMostrar, apiSubirFoto: apiSubirFoto, apiFotos: apiFotos
   };
 }
@@ -118,7 +120,7 @@ function ss_() {
   return SpreadsheetApp.openById(id);
 }
 
-var SCHEMA = 'v6'; // subirlo cuando cambian COLS: la planilla se migra sola
+var SCHEMA = 'v7'; // subirlo cuando cambian COLS: la planilla se migra sola
 var schemaOk_ = false;
 
 function sheet_(name) {
@@ -141,6 +143,13 @@ function ensureSchema_() {
     }
     sh.getRange(1, 1, 1, COLS[name].length).setValues([COLS[name]]).setFontWeight('bold');
   });
+  // Claves de config nuevas (no CODIGO: ese lo genera setup) aparecen solas, con su valor por defecto.
+  var cfg = ss.getSheetByName('Config');
+  var have = cfg.getDataRange().getValues().map(function (r) { return r[0]; });
+  if (have.indexOf('CODIGO') >= 0) {
+    DEFAULTS.forEach(function (d) { if (d[0] !== 'CODIGO' && have.indexOf(d[0]) < 0) cfg.appendRow(d.slice()); });
+    cache.remove('cfg');
+  }
   cache.put('schema', SCHEMA, 21600);
 }
 
@@ -192,12 +201,66 @@ function withLock_(fn) {
 
 function uid_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 12); }
 
-function auth_(token, allowPending) {
+function auth_(token, allowPending, sinPin) {
   if (!token || String(token).length < 20) throw new Error('SESION');
   var u = rows_('Usuarios').filter(function (r) { return r.token === token; })[0];
   if (!u) throw new Error('SESION');
+  // Con el PIN prendido, quien todavía no tiene uno no puede hacer nada hasta crearlo (apiCrearPin).
+  // El texto es legible para las páginas viejas que no conocen PIN_CREAR.
+  if (!sinPin && pinRequerido_() && !u.pin) throw new Error('PIN_CREAR: Ahora la app pide un PIN. Recargá la página para crearlo.');
   if (!allowPending && u.aprobado !== 'si') throw new Error('PENDIENTE');
   return u;
+}
+
+// ---------------------------------------------------------------- PIN (feature flag PIN_REQUERIDO)
+
+function pinRequerido_() { return config_().PIN_REQUERIDO === 'si'; }
+
+/** 4 a 6 dígitos, sin los obvios. Devuelve '' si está bien o el motivo. */
+function pinError_(pin) {
+  pin = String(pin == null ? '' : pin);
+  if (!/^\d{4,6}$/.test(pin)) return 'El PIN son 4 a 6 números.';
+  if (/^(\d)\1+$/.test(pin) || '0123456789'.indexOf(pin) >= 0 || '9876543210'.indexOf(pin) >= 0) return 'Ese PIN es muy fácil de adivinar: elegí otro.';
+  return '';
+}
+
+// Hash con "pimienta" secreta en las propiedades del script: con la planilla sola no alcanza para sacar los PIN.
+function pinHash_(userId, pin) {
+  var props = PropertiesService.getScriptProperties();
+  var pepper = props.getProperty('PIN_PEPPER');
+  if (!pepper) { pepper = Utilities.getUuid() + Utilities.getUuid(); props.setProperty('PIN_PEPPER', pepper); }
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, pepper + ':' + userId + ':' + pin);
+  return 'h1:' + bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+var PIN_INTENTOS = 5, PIN_ESPERA_SEG = 900;
+
+/** Verifica el PIN de u, con tope de intentos por persona (15 min de castigo). */
+function pinCheck_(u, pin) {
+  var cache = CacheService.getScriptCache(), k = 'pinko:' + u.id;
+  var fallos = parseInt(cache.get(k), 10) || 0;
+  if (fallos >= PIN_INTENTOS) throw new Error('Demasiados intentos con ese número. Esperá 15 minutos y probá de nuevo.');
+  if (!pin) throw new Error('PIN_FALTA: Ingresá tu PIN.');
+  if (pinHash_(u.id, String(pin)) === u.pin) { cache.remove(k); return; }
+  fallos++;
+  cache.put(k, String(fallos), PIN_ESPERA_SEG);
+  Utilities.sleep(800);
+  var quedan = PIN_INTENTOS - fallos;
+  throw new Error(quedan > 0 ? 'PIN incorrecto. Te quedan ' + quedan + ' intento' + (quedan > 1 ? 's' : '') + '.' : 'Demasiados intentos con ese número. Esperá 15 minutos y probá de nuevo.');
+}
+
+/** Crear el PIN propio (una sola vez; para cambiarlo, quien administra borra la celda). */
+function apiCrearPin(token, pin) {
+  var me = auth_(token, true, true);
+  var err = pinError_(pin);
+  if (err) throw new Error(err);
+  return withLock_(function () {
+    var u = rows_('Usuarios').filter(function (r) { return r.id === me.id; })[0];
+    if (u.pin) throw new Error('Ya tenés un PIN. Si te lo olvidaste, pedile a quien administra que lo borre.');
+    u.pin = pinHash_(u.id, String(pin));
+    update_('Usuarios', u);
+    return { ok: true };
+  });
 }
 
 function displayName_(nombre) {
@@ -224,6 +287,7 @@ function apiEntrar(form) {
     var u = rows_('Usuarios').filter(function (r) { return String(r.telefono) === tel; })[0];
     if (u) {
       if (u.aprobado === 'bloqueado') throw new Error('Este número no puede entrar. Hablá con quien administra.');
+      if (pinRequerido_() && u.pin) pinCheck_(u, form.pin);
       u.token = Utilities.getUuid() + Utilities.getUuid();
       if (nombre) u.nombre = nombre;
       u.ultimoAcceso = now;

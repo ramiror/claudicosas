@@ -65,6 +65,16 @@
       });
     },
     sleep: function () {},
+    DigestAlgorithm: { SHA_256: 'SHA_256' },
+    // No es SHA-256 de verdad: alcanza con que sea determinístico y de 32 bytes.
+    computeDigest: function (alg, s) {
+      var out = [], h = 2166136261;
+      for (var r = 0; r < 32; r++) {
+        for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i) + r; h = Math.imul(h, 16777619) >>> 0; }
+        out.push((h & 0xff) > 127 ? (h & 0xff) - 256 : (h & 0xff));
+      }
+      return out;
+    },
     base64Decode: function (s) { return Array.from(atob(s), function (c) { var b = c.charCodeAt(0); return b > 127 ? b - 256 : b; }); },
     base64Encode: function (bytes) { return btoa(bytes.map(function (b) { return String.fromCharCode(b & 0xff); }).join('')); },
     newBlob: function (bytes, type, name) { return { bytes: bytes.slice(), type: type, name: name }; }

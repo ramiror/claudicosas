@@ -71,9 +71,49 @@
     return transporte(fn, args).catch(function (e) {
       var m = (e && e.message) || String(e);
       if (/SESION/.test(m)) { logout(); throw new Error('Tu sesión venció, volvé a entrar.'); }
+      // PIN prendido y esta persona no tiene: lo crea y seguimos con lo que estaba haciendo.
+      if (/PIN_CREAR/.test(m)) return crearPin().then(function () { return api.apply(null, [fn].concat(args)); });
       if (/PENDIENTE/.test(m)) { show('pendiente'); throw new Error('Tu registro está pendiente.'); }
-      throw new Error(m.replace(/^Error:\s*/, '').replace(/^Exception:\s*/, ''));
+      var err = new Error(m.replace(/^Error:\s*/, '').replace(/^Exception:\s*/, '').replace(/^PIN_\w+:\s*/, ''));
+      err.code = (/^(?:Error:\s*|Exception:\s*)?(PIN_\w+)/.exec(m) || [])[1] || '';
+      throw err;
     });
+  }
+
+  // Un solo modal aunque varias llamadas pidan PIN a la vez.
+  var pinPend = null;
+  function crearPin() {
+    if (pinPend) return pinPend;
+    // Si había un spinner (ej: publicando), lo sacamos para poder tipear y lo devolvemos al terminar.
+    var eraBusy = !$('#busy').classList.contains('hidden');
+    busy(false);
+    pinPend = new Promise(function (ok, ko) {
+      modal('<h2>Elegí un PIN</h2>' +
+        '<p>Para que nadie pueda entrar con tu número, ahora la app usa un PIN. Te lo va a pedir solo cuando entres desde otro celu.</p>' +
+        '<form id="f-pin"><label>PIN (4 a 6 números)<input name="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" required></label>' +
+        '<label>Repetilo<input name="pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" required></label>' +
+        '<p class="err" id="pin-err"></p><button class="btn primary big" type="submit">Guardar PIN</button></form>' +
+        '<p class="muted small">Anotalo. Si te lo olvidás, quien administra lo puede borrar y elegís otro.</p>');
+      $('#modal').dataset.fijo = '1'; // no se cierra tocando afuera
+      var f = $('#f-pin');
+      f.pin.focus();
+      f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var err = $('#pin-err');
+        if (f.pin.value !== f.pin2.value) { err.textContent = 'Los dos PIN no son iguales.'; return; }
+        busy(true);
+        transporte('apiCrearPin', [S.token, f.pin.value]).then(function () {
+          busy(false); delete $('#modal').dataset.fijo; closeModal(); toast('PIN guardado 🔒'); if (eraBusy) busy(true); ok();
+        }, function (e2) {
+          busy(false);
+          var m = e2.message || String(e2);
+          if (/SESION/.test(m)) { delete $('#modal').dataset.fijo; closeModal(); logout(); return ko(new Error('Tu sesión venció, volvé a entrar.')); }
+          if (/Ya tenés un PIN/.test(m)) { delete $('#modal').dataset.fijo; closeModal(); if (eraBusy) busy(true); return ok(); }
+          err.textContent = m.replace(/^Error:\s*/, '');
+        });
+      });
+    }).then(function (v) { pinPend = null; return v; }, function (e) { pinPend = null; throw e; });
+    return pinPend;
   }
 
   // ------------------------------------------------------------ navegación
@@ -670,7 +710,7 @@
       if (s.parentNode.id === 'pub-intent') S.pubIntent = s.dataset.v;
       if (s.parentNode.id === 'ex-intent') { S.exIntent = s.dataset.v; renderExplorar(); }
     }
-    if (e.target.id === 'modal') closeModal();
+    if (e.target.id === 'modal' && !$('#modal').dataset.fijo) closeModal();
   });
 
   $('#pub-items').addEventListener('input', onItemInput);
@@ -682,9 +722,15 @@
     e.preventDefault();
     var f = e.target, err = $('#entrar-err');
     err.textContent = ''; busy(true);
-    api('apiEntrar', { codigo: f.codigo.value, telefono: f.telefono.value, nombre: f.nombre.value }).then(function (r) {
-      busy(false); S.token = r.token; store('pm_token', r.token); cargar();
-    }).catch(function (e2) { busy(false); err.textContent = e2.message; });
+    api('apiEntrar', { codigo: f.codigo.value, telefono: f.telefono.value, nombre: f.nombre.value, pin: f.pin.value }).then(function (r) {
+      busy(false); S.token = r.token; store('pm_token', r.token); f.pin.value = ''; cargar();
+    }).catch(function (e2) {
+      busy(false); err.textContent = e2.message;
+      // Esta persona tiene PIN: aparece el campo (no lo mostramos antes para no complicar a nadie).
+      if (e2.code === 'PIN_FALTA' || /PIN incorrecto/.test(e2.message)) {
+        $('#pin-wrap').classList.remove('hidden'); f.pin.value = ''; f.pin.focus();
+      }
+    });
   });
 
   cargar();

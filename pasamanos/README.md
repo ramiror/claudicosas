@@ -87,5 +87,11 @@ npm run preview  # dist/preview.html: la UI real con datos de ejemplo, sin Googl
 ## Detalles
 
 - **Safari / iOS** puede borrar el `localStorage` después de unos días sin uso (menos si la agregan a la pantalla de inicio). Volver a entrar es código + teléfono, así que no pasa nada grave.
-- **Modelo de amenaza**: cualquiera que tenga el código y conozca el número de otra persona puede entrar como ella. Es el mismo nivel de exposición que hoy tiene el grupo de WhatsApp, donde todos ven todos los números. Si hace falta más, activá la aprobación manual.
+- **Modelo de amenaza**: con el PIN apagado (default), cualquiera que tenga el código y conozca el número de otra persona puede entrar como ella. Es el mismo nivel de exposición que hoy tiene el grupo de WhatsApp, donde todos ven todos los números. Para subir la vara: el PIN (abajo) y/o la aprobación manual.
+- **PIN (feature flag)**: en la pestaña Config, `PIN_REQUERIDO` = `si`. Desde ese momento:
+  - quien no tiene PIN, en su próxima acción ve "Elegí un PIN" (4 a 6 números, sin los obvios tipo 1111 o 1234) y la app sigue con lo que estaba haciendo. Aplica también a sesiones abiertas y a registros nuevos;
+  - entrar desde otro celu pide el PIN. Después de 5 errores, ese número queda bloqueado 15 minutos;
+  - una página vieja sin recargar muestra "Ahora la app pide un PIN. Recargá la página para crearlo.".
+
+  En la columna `pin` de Usuarios se guarda un hash con una clave secreta del script (`PIN_PEPPER`, en Propiedades del script), nunca el PIN. **PIN olvidado**: borrá esa celda y la persona elige uno nuevo al entrar. Apagar el flag no borra nada: los PIN quedan guardados y vuelven a valer si lo prendés de nuevo. La clave aparece sola en Config (en `no`) con la migración de la planilla.
 - **Cuotas**: con unas 200 personas en diciembre, Apps Script y Sheets sobran. Las escrituras van con `LockService`.

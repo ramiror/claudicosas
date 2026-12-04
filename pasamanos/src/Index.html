@@ -32,6 +32,10 @@
         <label>Nombre y apellido <span class="muted">(solo la primera vez)</span>
           <input name="nombre" autocomplete="name" placeholder="Ana Pérez">
         </label>
+        <label id="pin-wrap" class="hidden">Tu PIN
+          <input name="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6">
+          <small>¿No te lo acordás? Pedile a quien administra que lo borre y elegís otro.</small>
+        </label>
         <button class="btn primary big" type="submit">Entrar</button>
         <p class="err" id="entrar-err"></p>
       </form>
