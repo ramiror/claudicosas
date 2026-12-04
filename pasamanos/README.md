@@ -48,6 +48,14 @@ La planilla se migra sola: crea las pestañas y columnas que falten. Si la versi
 
 ## Releases sin copiar y pegar
 
+**Flujo de ramas**: los cambios nuevos se pushean a `horno`, que no publica nada. `main` es producción: cada push a `main` que toque `src/` o `web/` publica GitHub Pages. Para sacar lo que está en el horno:
+
+```bash
+npm run release   # tools/release.sh
+```
+
+Trae `horno`, deploya Apps Script desde ahí (tests + clasp) y **recién después** adelanta `main` y lo pushea. Así el backend siempre sale antes que el frontend. Si el deploy falla, `main` no se toca. Necesita el árbol limpio y el ID del deployment (abajo).
+
 - Desde tu máquina: `npm run deploy` (`tools/deploy.sh`): corre los tests, hace `clasp push` y actualiza **el mismo** deployment, así que la URL no cambia. El ID lo toma de `$DEPLOYMENT_ID` o, si no está, del archivo `.deploy.id` (gitignoreado; vale el ID solo o la URL `/exec` entera). Sin ID, corta antes de tocar nada.
 - Desde GitHub: `.github/workflows/pasamanos-deploy.yml` corre los tests y despliega cuando pusheás un tag `pasamanos-v*`. Necesita:
   - secret `CLASPRC_JSON`, con el contenido de `~/.clasprc.json`;
