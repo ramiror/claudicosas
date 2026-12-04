@@ -48,7 +48,7 @@ La planilla se migra sola: crea las pestañas y columnas que falten. Si la versi
 
 ## Releases sin copiar y pegar
 
-- Desde tu máquina: `DEPLOYMENT_ID=... npm run deploy`. Actualiza **el mismo** deployment, así que la URL no cambia.
+- Desde tu máquina: `npm run deploy` (`tools/deploy.sh`): corre los tests, hace `clasp push` y actualiza **el mismo** deployment, así que la URL no cambia. El ID lo toma de `$DEPLOYMENT_ID` o, si no está, del archivo `.deploy.id` (gitignoreado; vale el ID solo o la URL `/exec` entera). Sin ID, corta antes de tocar nada.
 - Desde GitHub: `.github/workflows/pasamanos-deploy.yml` corre los tests y despliega cuando pusheás un tag `pasamanos-v*`. Necesita:
   - secret `CLASPRC_JSON`, con el contenido de `~/.clasprc.json`;
   - variables `SCRIPT_ID` y `DEPLOYMENT_ID`.

@@ -7,7 +7,7 @@
     "preview": "node tools/preview.js",
     "login": "clasp login",
     "push": "npm test && clasp push -f",
-    "deploy": "npm test && clasp push -f && clasp update-deployment \"$DEPLOYMENT_ID\" -d \"$(git describe --tags --always)\""
+    "deploy": "bash tools/deploy.sh"
   },
   "devDependencies": {
     "@google/clasp": "3.4.1"
