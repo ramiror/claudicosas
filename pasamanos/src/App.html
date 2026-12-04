@@ -9,7 +9,7 @@
     view: 'inicio',
     pubIntent: 'ofrezco',
     items: [],
-    exIntent: 'ofrezco', exTipo: '', exQ: '',
+    exIntent: 'ofrezco', exTipo: '', exQ: '', exPersona: '',   // exPersona: autorId de "todo lo de Pepita"
     fotos: {}, fotosPend: {}   // cache de miniaturas/fotos ya bajadas
   };
 
@@ -195,7 +195,9 @@
     var img = fs.length ? '<div class="thumbwrap" data-action="verFoto" data-ids="' + esc(fs.join(',')) + '"><img class="thumb" alt="Foto" data-foto="' + esc(fs[0]) + '">' +
       (fs.length > 1 ? '<i class="mas">+' + (fs.length - 1) + '</i>' : '') + '</div>' : '';
     return '<div class="post">' + img + '<div class="body">' +
-      '<div>' + tag(p) + (opts.autor ? '<b>' + esc(p.autor) + '</b> · ' : '') + '<span class="muted small">' + hace(p.creado) + '</span></div>' +
+      '<div>' + tag(p) + (opts.autor ? (p.autorId && !p.mine
+        ? '<button class="autor" data-action="verPersona" data-ref="' + esc(p.autorId) + '">' + esc(p.autor) + '</button> · '
+        : '<b>' + esc(p.autor) + '</b> · ') : '') + '<span class="muted small">' + hace(p.creado) + '</span></div>' +
       '<div class="what">' + esc(PM.resumen(p)) + (p.precio ? ' <span class="precio' + (p.precio === '0' ? ' gratis' : '') + '">' + esc(PM.fmtPrecio(p.precio)) + '</span>' : '') +
       '</div>' + det + '</div>' + right + '</div>';
   }
@@ -233,8 +235,11 @@
 
   function renderExplorar() {
     var q = PM.normalize(S.exQ).split(' ').filter(Boolean);
+    var persona = S.exPersona && S.data.posts.filter(function (p) { return p.autorId === S.exPersona; })[0];
+    if (S.exPersona && !persona) S.exPersona = ''; // ya no tiene nada activo
     var list = S.data.posts.filter(function (p) {
-      if (!p.mine && oculto(p)) return false;
+      if (S.exPersona && p.autorId !== S.exPersona) return false;
+      if (!S.exPersona && !p.mine && oculto(p)) return false;
       if (S.exIntent && p.intent !== S.exIntent) return false;
       if (S.exTipo && p.tipo !== S.exTipo) return false;
       if (!q.length) return true;
@@ -242,9 +247,11 @@
       return q.every(function (w) { return hay.indexOf(w) >= 0; });
     }).sort(function (a, b) { return a.creado < b.creado ? 1 : -1; });
     setTimeout(cargarFotos, 0);
-    $('#ex-list').innerHTML = list.length
-      ? list.map(function (p) { return '<div class="card">' + postRow(p, { contact: !p.mine, autor: true }) + '</div>'; }).join('')
-      : '<div class="empty">No hay nada con esos filtros.</div>';
+    var chip = persona ? '<div class="chip-persona"><span>Todo lo de <b>' + esc(persona.autor) + '</b></span>' +
+      '<button class="linkbtn" data-action="sinPersona" aria-label="Ver todo">✕</button></div>' : '';
+    $('#ex-list').innerHTML = chip + (list.length
+      ? list.map(function (p) { return '<div class="card">' + postRow(p, { contact: !p.mine, autor: !persona }) + '</div>'; }).join('')
+      : '<div class="empty">No hay nada con esos filtros.</div>');
   }
 
   function renderMias() {
@@ -460,10 +467,35 @@
         .catch(function (e) { busy(false); toast(e.message); });
     },
 
+    // "Todo lo de Pepita": Explorar filtrado por persona, ofrece y busca.
+    verPersona: function (el) {
+      closeModal();
+      S.exPersona = el.dataset.ref; S.exIntent = ''; S.exTipo = ''; S.exQ = '';
+      $$('#ex-intent button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === ''); });
+      $('#ex-tipo').value = ''; $('#ex-q').value = '';
+      show('explorar'); window.scrollTo(0, 0);
+    },
+
+    sinPersona: function () {
+      S.exPersona = ''; S.exIntent = 'ofrezco';
+      $$('#ex-intent button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === 'ofrezco'); });
+      renderExplorar();
+    },
+
     contactar: function (el) {
       var p = S.data.posts.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!p) return;
+      // Lo demás que tiene (o busca) la misma persona: se puede sumar al mismo mensaje.
+      var mas = S.data.posts.filter(function (x) {
+        return x.autorId === p.autorId && x.id !== p.id && x.intent === p.intent && !x.mine && !oculto(x);
+      });
+      var extra = mas.length ? '<div class="mas-cosas"><p><b>' + esc(p.autor) + (p.intent === 'ofrezco' ? ' también ofrece' : ' también busca') +
+        '</b> <span class="muted small">(tildá lo que quieras sumar al mismo mensaje)</span></p>' +
+        mas.map(function (x) {
+          return '<label class="check"><input type="checkbox" name="extra" value="' + esc(x.id) + '"> ' + esc(PM.resumen(x)) +
+            (x.precio ? ' <span class="precio' + (x.precio === '0' ? ' gratis' : '') + '">' + esc(PM.fmtPrecio(x.precio)) + '</span>' : '') + '</label>';
+        }).join('') + '</div>' : '';
       modal('<h2>Contactar a ' + esc(p.autor) + '</h2>' +
-        '<p>' + tag(p) + esc(PM.resumen(p)) + '</p>' +
+        '<p>' + tag(p) + esc(PM.resumen(p)) + (p.precio ? ' <span class="precio' + (p.precio === '0' ? ' gratis' : '') + '">' + esc(PM.fmtPrecio(p.precio)) + '</span>' : '') + '</p>' + extra +
         '<p class="muted small">Precio, entrega y todo lo demás lo arreglan por WhatsApp. Vas a ver su número: usalo solo para esto.</p>' +
         '<button class="btn primary big" data-action="verContacto" data-id="' + esc(p.id) + '">Ver contacto</button>' +
         '<button class="btn big" data-action="cerrarModal">Cancelar</button>');
@@ -471,11 +503,17 @@
 
     verContacto: function (el) {
       var p = S.data.posts.filter(function (x) { return x.id === el.dataset.id; })[0];
+      var extras = $$('#modal-box input[name=extra]:checked').map(function (i) {
+        return S.data.posts.filter(function (x) { return x.id === i.value; })[0];
+      }).filter(Boolean);
       busy(true);
       api('apiContacto', S.token, p.id).then(function (c) {
         busy(false);
-        var msg = 'Hola ' + c.nombre.split(' ')[0] + '! Te escribo desde ' + S.data.nombre + '. ' +
-          (p.intent === 'ofrezco' ? 'Vi que tenés: ' : 'Vi que buscás: ') + PM.resumen(p) + (p.precio ? ' (' + PM.fmtPrecio(p.precio) + ')' : '') + '.';
+        var linea = function (x) { return PM.resumen(x) + (x.precio ? ' (' + PM.fmtPrecio(x.precio) + ')' : ''); };
+        var hola = 'Hola ' + c.nombre.split(' ')[0] + '! Te escribo desde ' + S.data.nombre + '. ';
+        var msg = extras.length
+          ? hola + (p.intent === 'ofrezco' ? 'Me interesa lo que tenés:' : 'Vi que buscás:') + '\n' + [p].concat(extras).map(function (x) { return '• ' + linea(x); }).join('\n')
+          : hola + (p.intent === 'ofrezco' ? 'Vi que tenés: ' : 'Vi que buscás: ') + linea(p) + '.';
         modal('<h2>' + esc(c.nombre) + '</h2><p style="font-size:20px">' + esc(fmtTel(c.telefono)) + '</p>' +
           '<a class="wa" target="_blank" rel="noopener" href="https://wa.me/' + esc(c.telefono) + '?text=' + encodeURIComponent(msg) + '">Abrir WhatsApp</a>' +
           '<button class="btn big" data-action="cerrarModal">Cerrar</button>');
